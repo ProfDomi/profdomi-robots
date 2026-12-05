@@ -1,0 +1,64 @@
+name: Vidéos des leçons
+
+# Fabrique une vidéo de leçon par passage (ordre n° 41), toutes les 30 minutes et à la demande.
+# Sortie en quelques secondes s'il n'y a ni demande ni vidéo expirée. Dépôt public : minutes illimitées (ordre n° 56).
+on:
+  schedule:
+    - cron: "11,41 * * * *" # toutes les 30 minutes
+  workflow_dispatch:
+
+# Une seule exécution à la fois (jamais deux fabrications de la même vidéo).
+concurrency:
+  group: video
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  ROBOTS_DEPOT: public
+
+jobs:
+  video:
+    name: Vidéo d'une leçon
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Noter le début
+        run: echo "DEBUT_PASSAGE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.11"
+      - name: Masquer la clé dans les journaux
+        env:
+          CLE: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          URL: ${{ secrets.SUPABASE_URL }}
+        run: |
+          if [ -n "$CLE" ]; then echo "::add-mask::$CLE"; fi
+          if [ -n "$URL" ]; then echo "::add-mask::$URL"; fi
+      - name: Installer le strict minimum
+        run: pip install --quiet "requests>=2.31,<3"
+      - name: Fabriquer la vidéo demandée
+        id: video
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if python -m video.fabriquer --verifier; then
+            echo "VIDEO_FAITE=1" >> "$GITHUB_ENV"
+            pip install --quiet -r video/requirements.txt
+            python -m video.fabriquer
+          else
+            echo "Aucune vidéo à fabriquer." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Noter le passage
+        if: always() && env.VIDEO_FAITE == '1'
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ISSUE: ${{ steps.video.outcome }}
+        run: python voix/suivi.py journal --job video --debut "$DEBUT_PASSAGE" --items 1 --issue "$ISSUE"

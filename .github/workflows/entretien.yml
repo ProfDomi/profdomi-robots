@@ -1,0 +1,48 @@
+name: Entretien
+
+# Chaque heure : alertes de consommation, nettoyage des fichiers des comptes supprimés (voix/suivi.py entretien),
+# et signe de vie de la base (la base gratuite se met en pause après une semaine sans activité).
+on:
+  schedule:
+    - cron: "37 * * * *" # chaque heure
+  workflow_dispatch:
+
+concurrency:
+  group: entretien
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  ROBOTS_DEPOT: public
+
+jobs:
+  entretien:
+    name: Entretien et signe de vie
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: voix
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.11"
+      - name: Masquer la clé dans les journaux
+        env:
+          CLE: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          URL: ${{ secrets.SUPABASE_URL }}
+        run: |
+          if [ -n "$CLE" ]; then echo "::add-mask::$CLE"; fi
+          if [ -n "$URL" ]; then echo "::add-mask::$URL"; fi
+      - name: Installer
+        run: pip install --quiet -r voix/requirements-verification.txt
+      - name: Entretien
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          python voix/suivi.py signe-de-vie
+          python voix/suivi.py entretien

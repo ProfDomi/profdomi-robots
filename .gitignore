@@ -1,0 +1,17 @@
+# Jamais d'enregistrement, de son, de vidéo ni de modèle dans ce dépôt (données personnelles, poids).
+*.wav
+*.mp3
+*.mp4
+*.webm
+*.pt
+*.safetensors
+*.bin
+*.onnx
+voix/reference/
+voix/.controle-progres.json
+# Jamais de secret.
+.env
+.env.*
+__pycache__/
+.pytest_cache/
+.venv/

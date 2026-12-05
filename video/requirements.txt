@@ -1,0 +1,7 @@
+# Installés seulement quand une vidéo est à fabriquer (voir le workflow « Courriels ProfDomi »).
+requests>=2.31,<3
+Pillow>=10,<12
+# ffmpeg de secours si la machine n'en a pas (ubuntu-latest l'a en général).
+imageio-ffmpeg>=0.5,<1
+# Ordre n° 48 : les formules en image (mathtext), seulement pour l'étape vidéo.
+matplotlib>=3.8,<4

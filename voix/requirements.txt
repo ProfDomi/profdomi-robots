@@ -1,0 +1,7 @@
+# Bibliothèques de la génération (installées seulement quand il y a des sons à fabriquer).
+# torch / torchaudio sont installés avant, en version « processeur » (voir le workflow).
+chatterbox-tts==0.1.7
+requests>=2.31,<3
+lameenc>=1.7,<2
+# Ordre n° 47 : vérification par l'écoute (retranscription sur le processeur, int8).
+faster-whisper==1.2.1

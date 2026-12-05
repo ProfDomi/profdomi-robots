@@ -1,0 +1,391 @@
+{
+  "_aide": "Ordre n° 48 : cas de conversion des formules en français parlé, vérifiés par les tests du site ProfDomi et par pytest (voix/mbeta/parle.py) ; la même liste est gardée à l’identique des deux côtés.",
+  "formules": [
+    {
+      "tex": "x^2",
+      "dit": "x au carré"
+    },
+    {
+      "tex": "x^3",
+      "dit": "x au cube"
+    },
+    {
+      "tex": "x^n",
+      "dit": "x puissance n"
+    },
+    {
+      "tex": "x^{n+1}",
+      "dit": "x puissance n plus 1"
+    },
+    {
+      "tex": "x^{-1}",
+      "dit": "x puissance moins 1"
+    },
+    {
+      "tex": "2^{10}",
+      "dit": "2 puissance 10"
+    },
+    {
+      "tex": "\\frac{a}{b}",
+      "dit": "a sur b"
+    },
+    {
+      "tex": "\\frac{1}{2}",
+      "dit": "1 sur 2"
+    },
+    {
+      "tex": "\\dfrac{3}{4}",
+      "dit": "3 sur 4"
+    },
+    {
+      "tex": "\\frac{x+1}{x-1}",
+      "dit": "la fraction de numérateur x plus 1 et de dénominateur x moins 1"
+    },
+    {
+      "tex": "\\sqrt{x}",
+      "dit": "racine carrée de x"
+    },
+    {
+      "tex": "\\sqrt{2}",
+      "dit": "racine carrée de 2"
+    },
+    {
+      "tex": "\\sqrt[3]{x}",
+      "dit": "racine cubique de x"
+    },
+    {
+      "tex": "\\sqrt[4]{16}",
+      "dit": "racine quatrième de 16"
+    },
+    {
+      "tex": "\\sqrt[n]{x}",
+      "dit": "racine n-ième de x"
+    },
+    {
+      "tex": "\\sqrt{x^2+1}",
+      "dit": "racine carrée de x au carré plus 1"
+    },
+    {
+      "tex": "x_1",
+      "dit": "x indice 1"
+    },
+    {
+      "tex": "u_{n+1}",
+      "dit": "u indice n plus 1"
+    },
+    {
+      "tex": "a+b-c",
+      "dit": "a plus b moins c"
+    },
+    {
+      "tex": "a \\times b",
+      "dit": "a fois b"
+    },
+    {
+      "tex": "a \\cdot b",
+      "dit": "a fois b"
+    },
+    {
+      "tex": "a \\div b",
+      "dit": "a divisé par b"
+    },
+    {
+      "tex": "a = b",
+      "dit": "a égale b"
+    },
+    {
+      "tex": "a \\neq b",
+      "dit": "a différent de b"
+    },
+    {
+      "tex": "a \\leq b",
+      "dit": "a inférieur ou égal à b"
+    },
+    {
+      "tex": "a \\geq b",
+      "dit": "a supérieur ou égal à b"
+    },
+    {
+      "tex": "a < b",
+      "dit": "a inférieur à b"
+    },
+    {
+      "tex": "a > b",
+      "dit": "a supérieur à b"
+    },
+    {
+      "tex": "\\pi \\approx 3,14",
+      "dit": "pi environ égal à 3,14"
+    },
+    {
+      "tex": "x = \\pm 2",
+      "dit": "x égale plus ou moins 2"
+    },
+    {
+      "tex": "\\pi",
+      "dit": "pi"
+    },
+    {
+      "tex": "\\infty",
+      "dit": "l'infini"
+    },
+    {
+      "tex": "x \\in \\mathbb{R}",
+      "dit": "x appartient à R"
+    },
+    {
+      "tex": "x \\notin \\mathbb{N}",
+      "dit": "x n'appartient pas à N"
+    },
+    {
+      "tex": "\\mathbb{Z} \\subset \\mathbb{Q}",
+      "dit": "Z est inclus dans Q"
+    },
+    {
+      "tex": "f(x)",
+      "dit": "f de x"
+    },
+    {
+      "tex": "f'(x)",
+      "dit": "f prime de x"
+    },
+    {
+      "tex": "g(x) = 2x + 1",
+      "dit": "g de x égale 2 x plus 1"
+    },
+    {
+      "tex": "\\vec{AB}",
+      "dit": "vecteur AB"
+    },
+    {
+      "tex": "\\overrightarrow{AB}",
+      "dit": "vecteur AB"
+    },
+    {
+      "tex": "\\vec{u} + \\vec{v}",
+      "dit": "vecteur u plus vecteur v"
+    },
+    {
+      "tex": "\\widehat{ABC}",
+      "dit": "angle ABC"
+    },
+    {
+      "tex": "\\widehat{ABC} = 30^\\circ",
+      "dit": "angle ABC égale 30 degrés"
+    },
+    {
+      "tex": "30^\\circ",
+      "dit": "30 degrés"
+    },
+    {
+      "tex": "\\lim_{x \\to +\\infty}",
+      "dit": "limite quand x tend vers plus l'infini"
+    },
+    {
+      "tex": "\\lim_{x \\to +\\infty} f(x) = 0",
+      "dit": "limite quand x tend vers plus l'infini de f de x égale 0"
+    },
+    {
+      "tex": "\\lim_{x \\to 0} \\frac{1}{x}",
+      "dit": "limite quand x tend vers 0 de 1 sur x"
+    },
+    {
+      "tex": "\\int_a^b f(x)\\,dx",
+      "dit": "intégrale de a à b de f de x d x"
+    },
+    {
+      "tex": "\\int_0^1 x^2 dx",
+      "dit": "intégrale de 0 à 1 de x au carré d x"
+    },
+    {
+      "tex": "\\sum_{k=1}^{n} k",
+      "dit": "somme pour k égale 1 à n de k"
+    },
+    {
+      "tex": "\\sum",
+      "dit": "somme"
+    },
+    {
+      "tex": "[a ; b]",
+      "dit": "intervalle fermé a b"
+    },
+    {
+      "tex": "]a ; b[",
+      "dit": "intervalle ouvert a b"
+    },
+    {
+      "tex": "[0 ; +\\infty[",
+      "dit": "intervalle de 0 à plus l'infini, fermé en 0 et ouvert en plus l'infini"
+    },
+    {
+      "tex": "x \\in [1 ; 2]",
+      "dit": "x appartient à intervalle fermé 1 2"
+    },
+    {
+      "tex": "|x|",
+      "dit": "valeur absolue de x"
+    },
+    {
+      "tex": "\\left|x - 2\\right| = 3",
+      "dit": "valeur absolue de x moins 2 égale 3"
+    },
+    {
+      "tex": "x^2 + 3x - 4 = 0",
+      "dit": "x au carré plus 3 x moins 4 égale 0"
+    },
+    {
+      "tex": "\\Delta = b^2 - 4ac",
+      "dit": "delta égale b au carré moins 4 a c"
+    },
+    {
+      "tex": "x = \\frac{-b - \\sqrt{\\Delta}}{2a}",
+      "dit": "x égale la fraction de numérateur moins b moins racine carrée de delta et de dénominateur 2 a"
+    },
+    {
+      "tex": "\\begin{cases} x + y = 3 \\\\ x - y = 1 \\end{cases}",
+      "dit": "le système x plus y égale 3 et x moins y égale 1"
+    },
+    {
+      "tex": "\\sin x",
+      "dit": "sinus de x"
+    },
+    {
+      "tex": "\\cos(x)",
+      "dit": "cosinus de x"
+    },
+    {
+      "tex": "\\sin^2 x + \\cos^2 x = 1",
+      "dit": "sinus au carré de x plus cosinus au carré de x égale 1"
+    },
+    {
+      "tex": "\\ln(x)",
+      "dit": "logarithme népérien de x"
+    },
+    {
+      "tex": "e^{x}",
+      "dit": "e puissance x"
+    },
+    {
+      "tex": "e^{-x}",
+      "dit": "e puissance moins x"
+    },
+    {
+      "tex": "v = \\frac{d}{t}",
+      "dit": "v égale d sur t"
+    },
+    {
+      "tex": "E = mc^2",
+      "dit": "E égale m c au carré"
+    },
+    {
+      "tex": "10\\,\\text{m/s}",
+      "dit": "10 m/s"
+    },
+    {
+      "tex": "AB = 5\\,\\text{cm}",
+      "dit": "AB égale 5 cm"
+    },
+    {
+      "tex": "n!",
+      "dit": "n factorielle"
+    },
+    {
+      "tex": "50\\,\\%",
+      "dit": "50 pour cent"
+    },
+    {
+      "tex": "\\alpha + \\beta",
+      "dit": "alpha plus bêta"
+    },
+    {
+      "tex": "(x+1)^2",
+      "dit": "x plus 1 le tout au carré"
+    },
+    {
+      "tex": "3{,}5",
+      "dit": "3,5"
+    },
+    {
+      "tex": "\\ce{H2O}",
+      "dit": "H deux O"
+    },
+    {
+      "tex": "\\ce{CO2}",
+      "dit": "C O deux"
+    },
+    {
+      "tex": "\\ce{2H2 + O2 -> 2H2O}",
+      "dit": "2 H deux plus O deux donne 2 H deux O"
+    },
+    {
+      "tex": "\\ce{N2 + 3H2 <=> 2NH3}",
+      "dit": "N deux plus 3 H deux équilibre 2 N H trois"
+    },
+    {
+      "tex": "\\ce{Cu^{2+}}",
+      "dit": "C u deux plus"
+    },
+    {
+      "tex": "\\ce{Fe^3+}",
+      "dit": "F e trois plus"
+    },
+    {
+      "tex": "\\ce{Na+ + Cl-}",
+      "dit": "N a plus plus C l moins"
+    },
+    {
+      "tex": "\\ce{NaCl(aq)}",
+      "dit": "N a C l aqueux"
+    },
+    {
+      "tex": "\\ce{CO2(g)}",
+      "dit": "C O deux gazeux"
+    },
+    {
+      "tex": "\\ce{H2O(l)}",
+      "dit": "H deux O liquide"
+    },
+    {
+      "tex": "\\ce{Fe(s)}",
+      "dit": "F e solide"
+    },
+    {
+      "tex": "\\ce{SO4^2-}",
+      "dit": "S O quatre deux moins"
+    },
+    {
+      "tex": "\\ce{CH4 + 2O2 -> CO2 + 2H2O}",
+      "dit": "C H quatre plus 2 O deux donne C O deux plus 2 H deux O"
+    },
+    {
+      "tex": "\\ce{Cu^{2+}(aq) + 2OH^-(aq) -> Cu(OH)2(s)}",
+      "dit": "C u deux plus aqueux plus 2 O H moins aqueux donne C u O H deux solide"
+    }
+  ],
+  "textes": [
+    {
+      "texte": "Résoudre $x^2 + 3x - 4 = 0$ dans $\\mathbb{R}$.",
+      "dit": "Résoudre x au carré plus 3 x moins 4 égale 0 dans R."
+    },
+    {
+      "texte": "Le prix est de 10 $ et non de \\$5.",
+      "dit": "Le prix est de 10 $ et non de \\$5."
+    },
+    {
+      "texte": "Un texte sans formule ne change pas.",
+      "dit": "Un texte sans formule ne change pas."
+    },
+    {
+      "texte": "On a $$\\frac{a}{b} = 2$$ donc $a = 2b$.",
+      "dit": "On a a sur b égale 2 donc a égale 2 b."
+    },
+    {
+      "texte": "Équation : $\\ce{2H2 + O2 -> 2H2O}$.",
+      "dit": "Équation : 2 H deux plus O deux donne 2 H deux O."
+    },
+    {
+      "texte": "Il coûte 5$ ou 6 $.",
+      "dit": "Il coûte 5$ ou 6 $."
+    }
+  ]
+}

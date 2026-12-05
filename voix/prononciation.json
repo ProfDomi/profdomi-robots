@@ -1,0 +1,11 @@
+{
+  "_aide": "Remplacements faits avant que M. Beta ne lise le texte. « chercher » est remplacé par « remplacer ». Avec « mot_entier »: true, seul le mot complet est remplacé. Ajoutez une ligne pour corriger une prononciation.",
+  "remplacements": [
+    { "chercher": "M.", "remplacer": "Monsieur", "mot_entier": true },
+    { "chercher": "Mme", "remplacer": "Madame", "mot_entier": true },
+    { "chercher": "etc.", "remplacer": "et cetera", "mot_entier": true },
+    { "chercher": "cf.", "remplacer": "voir", "mot_entier": true },
+    { "chercher": "p. ex.", "remplacer": "par exemple", "mot_entier": true },
+    { "chercher": "c.-à-d.", "remplacer": "c'est-à-dire", "mot_entier": true }
+  ]
+}

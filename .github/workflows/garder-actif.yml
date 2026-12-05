@@ -1,0 +1,28 @@
+name: Garder les robots actifs
+
+# GitHub désactive les flux programmés d'un dépôt public sans activité depuis 60 jours.
+# Une fois par mois, on les réactive par l'API (aucun commit).
+on:
+  schedule:
+    - cron: "17 4 1 * *" # le 1er de chaque mois
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reactiver:
+    name: Réactiver les flux programmés
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Réactiver
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPOT: ${{ github.repository }}
+        run: |
+          for f in voix.yml video.yml entretien.yml garder-actif.yml; do
+            gh api -X PUT "repos/$DEPOT/actions/workflows/$f/enable" && echo "$f : actif"
+          done

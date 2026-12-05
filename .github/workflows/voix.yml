@@ -1,0 +1,259 @@
+name: Voix de M. Beta
+
+# Fabrique les sons des phrases, exemples, images et tracés des leçons envoyées à l'inspecteur,
+# approuvées ou publiées (voir voix/generer.py et le README). Dépôt public : minutes GitHub illimitées
+# (ordre n° 56) ; pas de budget, 5 h 30 au plus par passage.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Que faire ?"
+        type: choice
+        default: generation
+        options:
+          - generation
+          - simulation
+          - mesure
+          - controle
+      limite_heures:
+        description: "Arrêt propre avant (heures ; 5 h 30 au plus)"
+        default: "5.5"
+      refaire:
+        description: "Identifiants à refaire (facultatif, séparés par des virgules)"
+        default: ""
+      refaire_douteux:
+        description: "Mode controle : refaire directement les sons douteux ?"
+        type: choice
+        default: non
+        options:
+          - non
+          - oui
+  schedule:
+    - cron: "23 * * * *" # chaque heure (un seul passage à la fois)
+
+# Une seule exécution à la fois.
+concurrency:
+  group: voix
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  MODE: ${{ inputs.mode || 'generation' }}
+  REFAIRE: ${{ inputs.refaire || '' }}
+  REFAIRE_DOUTEUX: ${{ inputs.refaire_douteux || 'non' }}
+  PYTHON_VERSION: "3.11"
+  # Ordre n° 56 : dépôt public (journal à 0 minute compté, durée réelle dans les détails ; pas de budget).
+  ROBOTS_DEPOT: public
+
+jobs:
+  verifier:
+    name: Vérifier s'il y a des sons à fabriquer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      a_faire: ${{ steps.verif.outputs.a_faire }}
+      debut: ${{ steps.debut.outputs.debut }}
+      minutes: ${{ steps.fin.outputs.minutes }}
+    steps:
+      # Ordre n° 50 : début du passage (minutes notées dans job_run_log).
+      - name: Noter le début
+        id: debut
+        run: |
+          d=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          echo "debut=$d" >> "$GITHUB_OUTPUT"
+          echo "DEBUT_PASSAGE=$d" >> "$GITHUB_ENV"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: voix
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Masquer la clé dans les journaux
+        env:
+          CLE: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          URL: ${{ secrets.SUPABASE_URL }}
+        run: |
+          if [ -n "$CLE" ]; then echo "::add-mask::$CLE"; fi
+          if [ -n "$URL" ]; then echo "::add-mask::$URL"; fi
+      - name: Installer le strict minimum
+        run: pip install --quiet -r voix/requirements-verification.txt
+      - name: Vérifier
+        id: verif
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          case "$MODE" in
+            mesure)     echo "a_faire=true" >> "$GITHUB_OUTPUT"
+                        echo "Mode mesure de vitesse : pas de lecture de Supabase." >> "$GITHUB_STEP_SUMMARY" ;;
+            controle)   python voix/generer.py --verifier-controle ;;
+            simulation) python voix/generer.py --simulation --refaire "$REFAIRE" ;;
+            *)          python voix/generer.py --verifier --refaire "$REFAIRE" ;;
+          esac
+      # Ordre n° 50 : rien à faire (ou erreur) → le passage est noté ici ; sinon, par le job « Fabriquer les sons ».
+      - name: Noter le passage
+        id: fin
+        if: always()
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          A_FAIRE: ${{ steps.verif.outputs.a_faire }}
+          ISSUE: ${{ steps.verif.outcome }}
+        run: |
+          echo "minutes=$(python voix/suivi.py minutes --debut "$DEBUT_PASSAGE")" >> "$GITHUB_OUTPUT"
+          if [ "$A_FAIRE" != "true" ]; then
+            if [ "$ISSUE" = "success" ]; then
+              python voix/suivi.py journal --job voix --debut "$DEBUT_PASSAGE" --items 0 --statut rien --details "rien à faire ($MODE)"
+            else
+              python voix/suivi.py journal --job voix --debut "$DEBUT_PASSAGE" --items 0 --statut erreur --details "vérification ($MODE)"
+            fi
+          fi
+
+  generer:
+    name: Fabriquer les sons
+    needs: verifier
+    if: needs.verifier.outputs.a_faire == 'true'
+    runs-on: ubuntu-latest
+    # Ordre n° 56 : le robot s'arrête proprement à 5 h 30 ; marge pour l'installation et le journal.
+    timeout-minutes: 350
+    env:
+      # Dossiers fixes de la machine GitHub (le cache ne sait pas suivre « .. »).
+      VENV: /home/runner/voix-venv
+      HF_HOME: /home/runner/voix-modele
+      # Ordre n° 47 : le modèle d'écoute (faster-whisper) a son propre dossier, gardé en cache.
+      VOIX_ECOUTE_DIR: /home/runner/voix-ecoute
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      TQDM_DISABLE: "1" # pas de barres de progression dans les journaux
+    steps:
+      - name: Noter le début
+        run: echo "DEBUT_GENERER=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: voix
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Masquer la clé dans les journaux
+        env:
+          CLE: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          URL: ${{ secrets.SUPABASE_URL }}
+        run: |
+          if [ -n "$CLE" ]; then echo "::add-mask::$CLE"; fi
+          if [ -n "$URL" ]; then echo "::add-mask::$URL"; fi
+
+      # Bibliothèques (torch en version processeur, chatterbox) gardées en cache.
+      - name: Retrouver les bibliothèques en cache
+        id: cache-venv
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.VENV }}
+          key: voix-venv-${{ runner.os }}-py${{ env.PYTHON_VERSION }}-${{ hashFiles('voix/requirements.txt') }}
+      - name: Installer les bibliothèques
+        if: steps.cache-venv.outputs.cache-hit != 'true'
+        run: |
+          python -m venv "$VENV"
+          "$VENV/bin/pip" install --quiet --upgrade pip
+          "$VENV/bin/pip" install --quiet torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          "$VENV/bin/pip" install --quiet -r voix/requirements.txt
+      - name: Garder les bibliothèques en cache
+        if: steps.cache-venv.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.VENV }}
+          key: ${{ steps.cache-venv.outputs.cache-primary-key }}
+
+      # Modèle Chatterbox Multilingual gardé en cache.
+      - name: Retrouver le modèle en cache
+        id: cache-modele
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.HF_HOME }}
+          key: voix-modele-chatterbox-mtl-0.1.7
+      - name: Télécharger le modèle
+        if: steps.cache-modele.outputs.cache-hit != 'true'
+        run: |
+          "$VENV/bin/python" -c "from huggingface_hub import snapshot_download; snapshot_download(repo_id='ResembleAI/chatterbox', repo_type='model', revision='main', allow_patterns=['ve.pt','t3_mtl23ls_v2.safetensors','s3gen.pt','grapheme_mtl_merged_expanded_v1.json','conds.pt','Cangjie5_TC.json'])"
+      - name: Garder le modèle en cache
+        if: steps.cache-modele.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.HF_HOME }}
+          key: voix-modele-chatterbox-mtl-0.1.7
+
+      # Ordre n° 47 : modèle d'écoute faster-whisper (« small ») gardé en cache, pour ne pas le retélécharger.
+      - name: Retrouver le modèle d'écoute en cache
+        id: cache-ecoute
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.VOIX_ECOUTE_DIR }}
+          key: voix-ecoute-faster-whisper-small-v1
+      - name: Télécharger le modèle d'écoute
+        if: steps.cache-ecoute.outputs.cache-hit != 'true'
+        run: |
+          "$VENV/bin/python" -c "import os; from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8', download_root=os.environ['VOIX_ECOUTE_DIR'])"
+      - name: Garder le modèle d'écoute en cache
+        if: steps.cache-ecoute.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.VOIX_ECOUTE_DIR }}
+          key: voix-ecoute-faster-whisper-small-v1
+
+      # Ordre n° 55 : le mode contrôle reprend là où il s'était arrêté (progression gardée en cache).
+      - name: Retrouver la progression du contrôle
+        if: env.MODE == 'controle'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: /home/runner/voix-controle
+          key: voix-controle-${{ github.run_id }}
+          restore-keys: voix-controle-
+      - name: Fabriquer les sons
+        id: fabriquer
+        env:
+          VOIX_PASSAGE: ${{ runner.temp }}/voix-passage.json
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          LIMITE: ${{ inputs.limite_heures || '5.5' }}
+          VOIX_CONTROLE_PROGRES: /home/runner/voix-controle/progres.json
+        run: |
+          if [ "$MODE" = "mesure" ]; then
+            "$VENV/bin/python" voix/generer.py --mesure
+          elif [ "$MODE" = "controle" ]; then
+            if [ "$REFAIRE_DOUTEUX" = "oui" ]; then
+              "$VENV/bin/python" voix/generer.py --controle --refaire-douteux --limite-heures "$LIMITE"
+            else
+              "$VENV/bin/python" voix/generer.py --controle --limite-heures "$LIMITE"
+            fi
+          else
+            "$VENV/bin/python" voix/generer.py --limite-heures "$LIMITE" --refaire "$REFAIRE"
+          fi
+
+      - name: Garder la progression du contrôle
+        if: always() && env.MODE == 'controle'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: /home/runner/voix-controle
+          key: voix-controle-${{ github.run_id }}
+      - name: Effacer l'enregistrement de référence (sécurité)
+        if: always()
+        run: rm -rf voix/reference
+
+      # Ordre n° 50 : le passage est noté (y compris en mode controle ou en cas d'erreur) ; jamais bloquant.
+      # Minutes : ce job + celui de la vérification (chacun arrondi à la minute au-dessus).
+      - name: Noter le passage
+        if: always()
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ISSUE: ${{ steps.fabriquer.outcome }}
+          MINUTES_VERIF: ${{ needs.verifier.outputs.minutes || '0' }}
+          DEBUT_VERIF: ${{ needs.verifier.outputs.debut }}
+        run: |
+          PY="$VENV/bin/python"; [ -x "$PY" ] || { PY=python; pip install --quiet "requests>=2.31,<3"; }
+          "$PY" voix/suivi.py journal --job voix --debut "${DEBUT_VERIF:-$DEBUT_GENERER}" --debut-job "$DEBUT_GENERER" --minutes-en-plus "$MINUTES_VERIF" --items-fichier "$RUNNER_TEMP/voix-passage.json" --issue "$ISSUE" --details "$MODE" || true

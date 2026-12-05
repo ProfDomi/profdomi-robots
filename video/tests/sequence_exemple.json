@@ -1,0 +1,376 @@
+{
+  "entree": {
+    "lesson": {
+      "number": 1,
+      "title": "La dissertation philosophique",
+      "objectives": "Savoir **rédiger** une dissertation.",
+      "learning_situation": "Awa prépare le *BAC* de philosophie.",
+      "situation_instruction": "Lis le sujet, puis dis ce qu’il demande."
+    },
+    "clips": [
+      {
+        "part": "titre",
+        "audio_key": "v2/titre.mp3",
+        "audio_text_hash": "h1"
+      },
+      {
+        "part": "objectifs",
+        "audio_key": "v2/objectifs.mp3",
+        "audio_text_hash": "h2"
+      },
+      {
+        "part": "situation",
+        "audio_key": null,
+        "audio_text_hash": null
+      }
+    ],
+    "sections": [
+      {
+        "id": "s-concl",
+        "version_id": "v2",
+        "parent_id": null,
+        "code": "CONCL",
+        "title": "Conclusion",
+        "level": 1,
+        "sort_order": 1,
+        "audio_key": null,
+        "audio_text_hash": null
+      },
+      {
+        "id": "s-2",
+        "version_id": "v2",
+        "parent_id": null,
+        "code": "II",
+        "title": "Construire le plan",
+        "level": 1,
+        "sort_order": 3,
+        "audio_key": "v2/s2.mp3",
+        "audio_text_hash": "h"
+      },
+      {
+        "id": "s-1",
+        "version_id": "v2",
+        "parent_id": null,
+        "code": "I",
+        "title": "Comprendre le sujet",
+        "level": 1,
+        "sort_order": 2,
+        "audio_key": "v2/s1.mp3",
+        "audio_text_hash": "h"
+      },
+      {
+        "id": "s-intro",
+        "version_id": "v2",
+        "parent_id": null,
+        "code": "INTRO",
+        "title": "Introduction",
+        "level": 1,
+        "sort_order": 9,
+        "audio_key": null,
+        "audio_text_hash": null
+      },
+      {
+        "id": "s-1b",
+        "version_id": "v2",
+        "parent_id": "s-1",
+        "code": "B",
+        "title": "Les mots du sujet",
+        "level": 2,
+        "sort_order": 2,
+        "audio_key": null,
+        "audio_text_hash": null
+      },
+      {
+        "id": "s-1a",
+        "version_id": "v2",
+        "parent_id": "s-1",
+        "code": "A",
+        "title": "Lire le sujet",
+        "level": 2,
+        "sort_order": 1,
+        "audio_key": null,
+        "audio_text_hash": null
+      }
+    ],
+    "sentences": [
+      {
+        "id": "p3",
+        "section_id": "s-1a",
+        "sort_order": 2,
+        "text": "Souligne les mots importants.",
+        "is_essential": false,
+        "audio_key": "v2/p3.mp3",
+        "audio_text_hash": "h"
+      },
+      {
+        "id": "p2",
+        "section_id": "s-1a",
+        "sort_order": 1,
+        "text": "Lis le sujet plusieurs fois.",
+        "is_essential": true,
+        "audio_key": "v2/p2.mp3",
+        "audio_text_hash": "h"
+      },
+      {
+        "id": "p1",
+        "section_id": "s-intro",
+        "sort_order": 1,
+        "text": "Toute dissertation commence par une introduction.",
+        "is_essential": false,
+        "audio_key": "v2/p1.mp3",
+        "audio_text_hash": null
+      },
+      {
+        "id": "p4",
+        "section_id": "s-2",
+        "sort_order": 1,
+        "text": "Un plan a deux ou trois parties.",
+        "is_essential": true,
+        "audio_key": null,
+        "audio_text_hash": null
+      },
+      {
+        "id": "p5",
+        "section_id": "s-concl",
+        "sort_order": 1,
+        "text": "La conclusion répond à la question.",
+        "is_essential": false,
+        "audio_key": null,
+        "audio_text_hash": null
+      }
+    ],
+    "examples": [
+      {
+        "id": "e1",
+        "section_id": "s-1b",
+        "sort_order": 1,
+        "text": "Dans « la **liberté** », le mot clé est *liberté*.",
+        "audio_key": null,
+        "audio_text_hash": null
+      }
+    ],
+    "exercises": [
+      {
+        "id": "x2",
+        "version_id": "v2",
+        "after_section_id": null,
+        "type": "entrainement",
+        "statement": "Rédige une introduction.",
+        "correction": "…",
+        "sort_order": 2,
+        "audio_key": null,
+        "audio_text_hash": null
+      },
+      {
+        "id": "x1",
+        "version_id": "v2",
+        "after_section_id": "s-1",
+        "type": "application",
+        "statement": "Quels sont les **mots clés** du sujet ?",
+        "correction": "…",
+        "sort_order": 1,
+        "audio_key": "v2/x1.mp3",
+        "audio_text_hash": "h"
+      },
+      {
+        "id": "x3",
+        "version_id": "v2",
+        "after_section_id": "s-disparue",
+        "type": "application",
+        "statement": "Exercice placé après une partie supprimée.",
+        "correction": null,
+        "sort_order": 3,
+        "audio_key": null,
+        "audio_text_hash": null
+      }
+    ],
+    "figures": [
+      {
+        "id": "f1",
+        "section_id": "s-1a",
+        "sort_order": 1,
+        "image_key": "v2/schema-sujet.webp",
+        "width": 1200,
+        "height": 800,
+        "caption": "Les mots clés d’un sujet",
+        "spoken_text": "Le schéma montre un sujet avec ses mots clés entourés en orange.",
+        "source": "Schéma de l’enseignant",
+        "lang": null,
+        "audio_key": "v2/f1.mp3",
+        "audio_text_hash": "h"
+      },
+      {
+        "id": "f0",
+        "section_id": "s-intro",
+        "sort_order": 0,
+        "image_key": "v2/carte.webp",
+        "width": 800,
+        "height": 600,
+        "caption": "Plan d’une dissertation",
+        "spoken_text": null,
+        "source": null,
+        "lang": null,
+        "audio_key": null,
+        "audio_text_hash": null
+      }
+    ]
+  },
+  "attendu": [
+    {
+      "kind": "sheet",
+      "id": "fiche-titre",
+      "text": "Leçon 1 : La dissertation philosophique",
+      "key": "v2/titre.mp3"
+    },
+    {
+      "kind": "sheet",
+      "id": "fiche-objectifs",
+      "text": "Objectifs de la leçon. Savoir rédiger une dissertation.",
+      "key": "v2/objectifs.mp3"
+    },
+    {
+      "kind": "sheet",
+      "id": "fiche-situation",
+      "text": "Situation d’apprentissage. Awa prépare le BAC de philosophie.",
+      "key": null
+    },
+    {
+      "kind": "sheet",
+      "id": "fiche-consigne",
+      "text": "Consigne. Lis le sujet, puis dis ce qu’il demande.",
+      "key": null
+    },
+    {
+      "kind": "pause",
+      "id": "pause-consigne",
+      "text": "",
+      "key": null
+    },
+    {
+      "kind": "section",
+      "id": "s-intro",
+      "text": "Introduction",
+      "key": null
+    },
+    {
+      "kind": "figure",
+      "id": "f0",
+      "text": "Plan d’une dissertation",
+      "key": null
+    },
+    {
+      "kind": "sentence",
+      "id": "p1",
+      "text": "Toute dissertation commence par une introduction.",
+      "key": null
+    },
+    {
+      "kind": "section",
+      "id": "s-1",
+      "text": "Première partie : Comprendre le sujet",
+      "key": "v2/s1.mp3"
+    },
+    {
+      "kind": "section",
+      "id": "s-1a",
+      "text": "A. Lire le sujet",
+      "key": null
+    },
+    {
+      "kind": "sentence",
+      "id": "p2",
+      "text": "Lis le sujet plusieurs fois.",
+      "key": "v2/p2.mp3"
+    },
+    {
+      "kind": "figure",
+      "id": "f1",
+      "text": "Le schéma montre un sujet avec ses mots clés entourés en orange.",
+      "key": "v2/f1.mp3"
+    },
+    {
+      "kind": "sentence",
+      "id": "p3",
+      "text": "Souligne les mots importants.",
+      "key": "v2/p3.mp3"
+    },
+    {
+      "kind": "section",
+      "id": "s-1b",
+      "text": "B. Les mots du sujet",
+      "key": null
+    },
+    {
+      "kind": "example",
+      "id": "e1",
+      "text": "Exemple : Dans « la liberté », le mot clé est liberté.",
+      "key": null
+    },
+    {
+      "kind": "exercise",
+      "id": "x1",
+      "text": "Exercice d'application. Quels sont les mots clés du sujet ?",
+      "key": "v2/x1.mp3"
+    },
+    {
+      "kind": "pause",
+      "id": "pause-x1",
+      "text": "",
+      "key": null
+    },
+    {
+      "kind": "section",
+      "id": "s-2",
+      "text": "Deuxième partie : Construire le plan",
+      "key": "v2/s2.mp3"
+    },
+    {
+      "kind": "sentence",
+      "id": "p4",
+      "text": "Un plan a deux ou trois parties.",
+      "key": null
+    },
+    {
+      "kind": "section",
+      "id": "s-concl",
+      "text": "Conclusion",
+      "key": null
+    },
+    {
+      "kind": "sentence",
+      "id": "p5",
+      "text": "La conclusion répond à la question.",
+      "key": null
+    },
+    {
+      "kind": "exercise",
+      "id": "x2",
+      "text": "Exercice d'entraînement. Rédige une introduction.",
+      "key": null
+    },
+    {
+      "kind": "pause",
+      "id": "pause-x2",
+      "text": "",
+      "key": null
+    },
+    {
+      "kind": "exercise",
+      "id": "x3",
+      "text": "Exercice d'application. Exercice placé après une partie supprimée.",
+      "key": null
+    },
+    {
+      "kind": "pause",
+      "id": "pause-x3",
+      "text": "",
+      "key": null
+    },
+    {
+      "kind": "end",
+      "id": "fin",
+      "text": "",
+      "key": null
+    }
+  ]
+}

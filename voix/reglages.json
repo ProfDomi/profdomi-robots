@@ -1,0 +1,28 @@
+{
+  "voix": "mbeta-v1",
+  "modele": "chatterbox-multilingual-0.1.7",
+  "langue": "fr",
+  "exaggeration": 0.5,
+  "cfg_weight": 0.5,
+  "temperature": 0.8,
+  "graine": 2026,
+  "morceau_max_caracteres": 250,
+  "pause_entre_morceaux_ms": 250,
+  "mp3_kbps": 48,
+  "frequence_hz": 24000,
+  "reprise": {
+    "_aide": "Reprise des fins de phrases. Ces réglages ne changent pas l'empreinte : les sons déjà faits ne sont pas refaits.",
+    "nouveaux_essais": 2,
+    "caracteres_par_seconde_max": 25,
+    "caracteres_par_seconde_cible": 16,
+    "compter_long_tail": false,
+    "silence_fin_ms": 150
+  },
+  "ecoute": {
+    "_aide": "Ordre n° 47 : vérification par l'écoute (faster-whisper, processeur, int8). Ces réglages ne changent pas l'empreinte : les sons déjà faits ne sont pas refaits.",
+    "ecoute_active": true,
+    "ecoute_modele": "small",
+    "ecoute_taux_max": 0.35,
+    "ecoute_mots_min": 3
+  }
+}
