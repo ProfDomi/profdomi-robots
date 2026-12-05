@@ -139,7 +139,16 @@ def juger(texte: str, entendu: str, reglages_e: dict[str, Any], langue: str = "f
     return Jugement(t > float(reglages_e["ecoute_taux_max"]), t, entendu)
 
 
+MASQUE = "texte masqué (journal public)"
+
+
 def apercu(t: str, n: int = 60) -> str:
+    """Un court extrait pour le compte rendu. Ordre n° 56 : dans le dépôt public, les journaux sont lisibles par tous :
+    aucun texte de leçon n'y est écrit (seulement les identifiants)."""
+    import os
+
+    if os.environ.get("ROBOTS_DEPOT", "").strip().lower() == "public":
+        return MASQUE
     t = " ".join((t or "").split())
     return t if len(t) <= n else t[: n - 1].rstrip() + "…"
 

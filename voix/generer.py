@@ -417,8 +417,8 @@ def verifier(simulation: bool, forcer: frozenset[str] = frozenset()) -> int:
     if simulation:
         texte += ["", "| Statut | Professeur | Type | Texte |", "|---|---|---|---|"]
         for e in elements[:100]:
-            apercu = e.texte_normalise[:80].replace("|", "/") + ("…" if len(e.texte_normalise) > 80 else "")
-            texte.append(f"| {e.statut} | {e.nom_professeur} | {e.genre} | {apercu} |")
+            extrait = apercu(e.texte_normalise, 80).replace("|", "/")
+            texte.append(f"| {e.statut} | {e.nom_professeur} | {e.genre} | {extrait} |")
         if len(elements) > 100:
             texte.append(f"| … | | | et {len(elements) - 100} autres |")
         texte += ["", "Mode simulation : rien n'a été produit."]

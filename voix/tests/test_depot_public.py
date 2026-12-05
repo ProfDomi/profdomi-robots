@@ -78,3 +78,16 @@ def test_flux_surs():
     assert voix["env"]["ROBOTS_DEPOT"] == "public"
     actif = yaml.safe_load((RACINE / ".github/workflows/garder-actif.yml").read_text(encoding="utf-8"))
     assert actif["jobs"]["reactiver"]["permissions"] == {"actions": "write"}
+
+
+def test_aucun_texte_de_lecon_dans_les_journaux_publics(monkeypatch):
+    from generer import ligne_douteuse
+    from mbeta.ecoute import MASQUE, apercu
+    from mbeta.selection import Element
+
+    el = Element("phrase", "p1", "l", "v", "publie", "La conscience morale juge nos actes.", "La conscience morale juge nos actes.", "e", "k", (1, 1))
+    monkeypatch.setenv("ROBOTS_DEPOT", "public")
+    ligne = ligne_douteuse(el, ("ecoute",), "la conscience mort al")
+    assert "conscience" not in ligne and MASQUE in ligne and "`p1`" in ligne
+    monkeypatch.delenv("ROBOTS_DEPOT")
+    assert apercu("La conscience morale") == "La conscience morale"
