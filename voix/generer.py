@@ -31,7 +31,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from mbeta.rapport import Bilan, duree_lisible, icone_absent, noter_sons, publier, sortie_github  # noqa: E402
-from mbeta.budget import MSG_BUDGET, MSG_CONTROLE, duree_passage, ecrire_progres, lire_budget, lire_progres  # noqa: E402
+from mbeta.budget import MSG_BUDGET, MSG_CONTROLE, duree_passage, ecrire_progres, lire_a_refaire, lire_budget, lire_progres  # noqa: E402
+from mbeta.bruit import RAISON_BRUIT, fin_de_parole_sure, passages_bruyants, reglages_bruit  # noqa: E402
 from mbeta.selection import (  # noqa: E402
     ANCIENNES_TABLES,
     BUCKET_REFERENCE,
@@ -484,7 +485,8 @@ def tous_reussis(reussis: list[str], etapes_attendues: dict[str, int]) -> list[s
     return out
 
 
-def generer(limite_heures: float, forcer: frozenset[str] = frozenset()) -> int:
+def generer(limite_heures: float, forcer: frozenset[str] = frozenset(), essayes: set[str] | None = None) -> int:
+    """Fabrique les sons manquants (et `forcer`). Ordre n° 90 : `essayes` reçoit les identifiants refaits dans ce passage."""
     debut = time.monotonic()
     limite_s = duree_passage(limite_heures)  # ordre n° 55 : 45 minutes au plus
     sb = connexion()
@@ -565,6 +567,8 @@ def generer(limite_heures: float, forcer: frozenset[str] = frozenset()) -> int:
                     try:
                         if traiter(sb, synth, el, regles, reglages, dossier, bilan):
                             reussis.append(el.id)
+                        if essayes is not None:
+                            essayes.add(el.id)
 
                         bilan.generes += 1
                         bilan.compter(el.genre)
@@ -679,13 +683,35 @@ def sons_a_controler(elements: list[Element]) -> list[Element]:
     return [e for e in elements if e.ancien_audio_key]
 
 
-def controler(sb: Supabase, elements: list[Element], ecouteur, reglages, telecharger, faits: set[str] | None = None, fin: float | None = None, sauver=None) -> list[tuple[Element, float | None, str]]:
+class Douteux(tuple):
+    """Un son douteux du mode contrôle : (élément, taux, entendu), plus ses raisons et ses passages de bruit (ordre n° 90)."""
+
+    def __new__(cls, el: Element, taux: float | None, entendu: str, raisons: tuple[str, ...] = (RAISON,), bruits: tuple = ()):
+        d = super().__new__(cls, (el, taux, entendu))
+        d.raisons, d.bruits = tuple(raisons), tuple(bruits)
+        return d
+
+
+def ligne_controle(d: Douteux) -> str:
+    """Une ligne du compte rendu du contrôle : raisons, taux et bruits (des nombres seulement), jamais de texte en public."""
+    el, t, entendu = d
+    ligne = ligne_douteuse(el, d.raisons, entendu if RAISON in d.raisons else "")
+    if t is not None:
+        ligne += f" (taux {t:.2f})"
+    if d.bruits:
+        ligne += " — " + ", ".join(p.texte() for p in d.bruits[:3])
+    return ligne
+
+
+def controler(sb: Supabase, elements: list[Element], ecouteur, reglages, telecharger, faits: set[str] | None = None, fin: float | None = None, sauver=None) -> list[Douteux]:
     """Réécoute chaque son déjà fabriqué ; renvoie les douteux (élément, taux, entendu). `telecharger(clé) → chemin`.
 
     Ordre n° 55 : `faits` (clés déjà réécoutées dans ce tour) est complété au fur et à mesure ; `fin` (time.monotonic)
     arrête proprement avant la limite ; `sauver(faits)` garde la progression pour le passage suivant.
+    Ordre n° 90 : la même écoute (bornes des mots) repère aussi le bruit (raison « bruit »).
     """
     re_ = reglages_ecoute(reglages)
+    rb = reglages_bruit(reglages)
     douteux = []
     for el in sons_a_controler(elements):
         cle = str(el.ancien_audio_key)
@@ -694,10 +720,18 @@ def controler(sb: Supabase, elements: list[Element], ecouteur, reglages, telecha
         if fin is not None and time.monotonic() >= fin:
             break
         chemin = telecharger(cle)
-        entendu = ecouteur.transcrire_fichier(str(chemin), el.langue)
+        if hasattr(ecouteur, "ecouter_fichier"):
+            entendu, bornes, son, sr = ecouteur.ecouter_fichier(str(chemin), el.langue)
+        else:
+            entendu, bornes, son, sr = ecouteur.transcrire_fichier(str(chemin), el.langue), [], None, 0
         j = juger(el.texte_normalise, entendu, re_, el.langue)
-        if j.douteux:
-            douteux.append((el, j.taux, entendu))
+        # Même règle que la coupe de la traîne : un passage n'est placé « en fin de son » que si le dernier mot entendu
+        # est le dernier mot du texte ; sinon, le son est jugé tel quel (aucun passage n'est dit « en fin de son »).
+        fin_sure = fin_de_parole_sure(el.texte_normalise, bornes, el.langue)
+        bruits = passages_bruyants(son, sr, bornes, rb, fin_sure) if son is not None else []
+        raisons = ((RAISON,) if j.douteux else ()) + ((RAISON_BRUIT,) if bruits else ())
+        if raisons:
+            douteux.append(Douteux(el, j.taux, entendu, raisons, tuple(bruits)))
         if faits is not None:
             faits.add(cle)
             if sauver and len(faits) % 20 == 0:
@@ -713,9 +747,12 @@ def controle(limite_heures: float, refaire_douteux: bool) -> int:
     """
     debut = time.monotonic()
     fin = debut + duree_passage(limite_heures) - 120
+    # Ordre n° 90 (« Contrôle et réparation ») : l'écoute s'arrête à mi-passage, pour laisser le temps de refaire.
+    fin_ecoute = debut + (fin - debut) / 2 if refaire_douteux else fin
     sb = connexion()
     regles, reglages = charger_regles(), charger_reglages()
     dossier = Path(tempfile.mkdtemp(prefix="controle-"))
+    en_attente: set[str] = set()
     lignes = [f"## {TITRE} — contrôle par l'écoute", ""]
     budget = lire_budget(sb)
     if budget and not budget.controle_permis:
@@ -729,6 +766,8 @@ def controle(limite_heures: float, refaire_douteux: bool) -> int:
         ecouteur = Ecouteur(str(reglages_ecoute(reglages)["ecoute_modele"]))
         elements = sons_a_controler(collecter(sb, regles, reglages, _Tout()))
         cles = {str(e.ancien_audio_key) for e in elements}
+        # Ordre n° 90 : les douteux trouvés avant mais pas encore refaits (le temps manquait) passent d'abord.
+        en_attente = (lire_a_refaire() & {e.id for e in elements}) if refaire_douteux else set()
         faits &= cles  # sons disparus depuis : oubliés
         if cles and faits >= cles:
             faits = set()  # tour précédent fini : un nouveau tour commence
@@ -740,7 +779,7 @@ def controle(limite_heures: float, refaire_douteux: bool) -> int:
             return f
 
         try:
-            douteux = controler(sb, elements, ecouteur, reglages, telecharger, faits, fin, ecrire_progres)
+            douteux = controler(sb, elements, ecouteur, reglages, telecharger, faits, fin_ecoute, ecrire_progres)
         finally:
             ecrire_progres(set() if faits >= cles else faits)
         par_son = ecouteur.temps_s / ecouteur.nombre if ecouteur.nombre else 0.0
@@ -749,13 +788,15 @@ def controle(limite_heures: float, refaire_douteux: bool) -> int:
             f"- Sons réécoutés : **{ecouteur.nombre}** (modèle « {ecouteur.modele_nom} », {par_son:.1f} s par son)",
             f"- Déjà réécoutés dans ce tour (passages précédents) : **{deja}**",
             f"- Restants pour le prochain passage : **{restants}**" if restants else "- ✅ Tour complet : tous les sons ont été réécoutés.",
-            f"- Sons douteux : **{len(douteux)}**",
+            f"- Sons douteux : **{len(douteux)}** (dont bruit : **{sum(1 for d in douteux if RAISON_BRUIT in d.raisons)}**)",
         ]
+        if refaire_douteux:
+            lignes.append(f"- Douteux en attente d'un passage précédent : **{len(en_attente)}**")
         if budget:
             lignes.append(f"- {budget.texte()}")
         if douteux:
             lignes += ["", "### Sons douteux", ""]
-            lignes += [f"- {ligne_douteuse(el, (RAISON,), entendu)} (taux {t:.2f})" for el, t, entendu in douteux[:200]]
+            lignes += [f"- {ligne_controle(d)}" for d in douteux[:200]]
             lignes += ["", "Identifiants (à coller dans « Identifiants à refaire ») :", "", "`" + ",".join(el.id for el, _, _ in douteux) + "`"]
     except ErreurSupabase as e:
         lignes.append(f"❌ {e}")
@@ -766,9 +807,18 @@ def controle(limite_heures: float, refaire_douteux: bool) -> int:
     lignes.append(f"- Durée : {duree_lisible(time.monotonic() - debut)}")
     publier("\n".join(lignes) + "\n")
     noter_sons(ecouteur.nombre)
-    if refaire_douteux and douteux:
+    if refaire_douteux:
+        a_refaire = en_attente | {el.id for el, _, _ in douteux}
+        if not a_refaire:
+            return 0
+        # Gardés avant de refaire : ce qui n'a pas pu être refait (temps écoulé) reprend au passage suivant.
+        ecrire_progres(lire_progres(), a_refaire=a_refaire)
+        essayes: set[str] = set()
         reste = max(0.1, (fin - time.monotonic()) / 3600)
-        return generer(reste, frozenset(el.id for el, _, _ in douteux))
+        try:
+            return generer(reste, frozenset(a_refaire), essayes)
+        finally:
+            ecrire_progres(lire_progres(), a_refaire=a_refaire - essayes)
     return 0
 
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import re
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Iterator
 
 LOGGER_CHATTERBOX = "chatterbox"
@@ -24,12 +24,20 @@ class Evaluation:
     ecart: float  # écart au débit cible (caractères par seconde) : plus petit = plus cohérent
     taux: float | None = None  # ordre n° 47 : taux d'erreur de mots à l'écoute (None : pas jugé)
     entendu: str = ""  # ce que l'écoute a entendu
+    fin_parole: float | None = None  # ordre n° 90 : fin du dernier mot reconnu (secondes), pour couper la traîne
+    bruits: tuple[Any, ...] = ()  # ordre n° 90 : passages sans mot mais avec de l'énergie (mbeta.bruit.Passage)
 
 
 def avec_ecoute(ev: Evaluation, taux: float | None, douteux: bool, entendu: str, raison: str) -> Evaluation:
     """Ajoute le verdict de l'écoute (ordre n° 47) à l'évaluation des fins de phrases."""
     raisons = ev.raisons + ((raison,) if douteux else ())
-    return Evaluation(douteux=ev.douteux or douteux, raisons=raisons, ecart=ev.ecart, taux=taux, entendu=entendu)
+    return Evaluation(douteux=ev.douteux or douteux, raisons=raisons, ecart=ev.ecart, taux=taux, entendu=entendu, fin_parole=ev.fin_parole, bruits=ev.bruits)
+
+
+def avec_bruit(ev: Evaluation, fin_parole: float | None, passages: list[Any], raison: str) -> Evaluation:
+    """Ordre n° 90 : la fin de la parole (traîne) et les passages de bruit ; un bruit rend le morceau douteux."""
+    raisons = ev.raisons + ((raison,) if passages and raison not in ev.raisons else ())
+    return replace(ev, douteux=ev.douteux or bool(passages), raisons=raisons, fin_parole=fin_parole, bruits=tuple(passages))
 
 
 def _vrai(message: str, nom: str) -> bool:
