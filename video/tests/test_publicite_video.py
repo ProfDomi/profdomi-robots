@@ -220,12 +220,23 @@ def test_noms_exacts_de_la_base_76_77():
     assert set(pub.FORMATS) == {"9:16", "16:9"}
     assert set(pub.COLONNES_SCENE.split(",")) <= SCHEMA["promo_scenes"]
     assert set(pub.COLONNES_VIDEO.split(",")) <= SCHEMA["promo_videos"]
-    assert pub.SITE == "__SITE__" and pub.SITE_URL == "https://__SITE__"
+    assert pub.SITE == "www.profdomi.com" and pub.SITE_URL == "https://www.profdomi.com"
     anciens = ["position", "lesson_video_id", "clip_start_s", "clip_end_s", "screen_text", "voice_text", "voice_key",
                '"p_key"', '"moi"', '"vertical"', '"horizontal"']
     for module in (pub, generer, selection):
         source = inspect.getsource(module)
         assert [a for a in anciens if a in source] == [], module.__name__
+
+
+def test_code_qr_vers_www_profdomi_com(monkeypatch):
+    import qrcode
+
+    donnees: list[str] = []
+    origine = qrcode.QRCode.add_data
+    monkeypatch.setattr(qrcode.QRCode, "add_data", lambda self, d, *a, **k: (donnees.append(d), origine(self, d, *a, **k))[1])
+    for w, h in pub.FORMATS.values():
+        pub.carte_fin(w, h)
+    assert donnees == ["https://www.profdomi.com", "https://www.profdomi.com"]
 
 
 def test_plan_avec_coupes(medias, tmp_path):

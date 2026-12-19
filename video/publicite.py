@@ -36,8 +36,8 @@ MAX_OCTETS = 50 * 1024 * 1024
 CIBLE_OCTETS = 48 * 1024 * 1024  # marge : en-têtes et écart du débit
 AUDIO_KBPS = 160
 LUFS = -14.0
-SITE = "__SITE__"  # remplacé par le vrai nom du site avant la mise en service
-SITE_URL = f"https://{SITE}"
+SITE = "www.profdomi.com"
+SITE_URL = f"https://{SITE}"  # le code QR de la carte de fin mène ici
 MINI_SCENE_S = 2.0
 APRES_VOIX_S = 0.4  # silence après la voix, en plus du fondu
 
