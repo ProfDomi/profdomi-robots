@@ -27,7 +27,7 @@ from video.fabriquer import Base, ErreurVideo, code_erreur
 
 BUCKET = "publicite"
 BUCKET_EXPORTS = "exports"
-FORMATS = {"vertical": (1080, 1920), "horizontal": (1920, 1080)}
+FORMATS = {"9:16": (1080, 1920), "16:9": (1920, 1080)}
 FPS = 30
 FONDU = 0.5
 FIN_S = 5.0
@@ -36,8 +36,8 @@ MAX_OCTETS = 50 * 1024 * 1024
 CIBLE_OCTETS = 48 * 1024 * 1024  # marge : en-têtes et écart du débit
 AUDIO_KBPS = 160
 LUFS = -14.0
-SITE = "profdomi.com"
-SITE_URL = "https://profdomi.com"
+SITE = "__SITE__"  # remplacé par le vrai nom du site avant la mise en service
+SITE_URL = f"https://{SITE}"
 MINI_SCENE_S = 2.0
 APRES_VOIX_S = 0.4  # silence après la voix, en plus du fondu
 
@@ -47,10 +47,11 @@ MSG_SON = "Le son d’une scène lue par M. Beta est introuvable : la vidéo n�
 MSG_MEDIA = "Un média d’une scène est introuvable : ajoutez-le de nouveau dans le Studio publicité."
 MSG_LOURDE = "La vidéo dépasse 50 Mo même au débit le plus bas : raccourcissez-la."
 MSG_VIDE = "La vidéo n’a aucune scène."
+MSG_COUPE = "La coupe d’une scène est invalide : la fin doit venir après le début."
 
 COLONNES_VIDEO = "id,title,format,status,music_key,music_volume,created_at"
-COLONNES_SCENE = ("id,video_id,position,kind,media_key,lesson_video_id,clip_start_s,clip_end_s,screen_text,voice,voice_text,"
-                  "voice_key,audio_key,audio_text_hash,duration_hint_s")
+COLONNES_SCENE = ("id,video_id,sort_order,kind,media_key,export_id,lesson_start_s,lesson_end_s,on_screen,voice,spoken_text,"
+                  "recording_key,audio_key,audio_text_hash,duration_hint_s")
 
 
 # ------------------------------------------------------------------ Choix de la vidéo à fabriquer
@@ -81,7 +82,7 @@ def sons_a_jour(scenes: list[dict[str, Any]], regles, reglages) -> bool:
     for s in scenes:
         if s.get("voice") != "mbeta":
             continue
-        attendu = empreinte_promo(str(s.get("voice_text") or ""), regles, reglages)
+        attendu = empreinte_promo(str(s.get("spoken_text") or ""), regles, reglages)
         if attendu is None:
             continue  # rien à dire : pas de son attendu
         if not s.get("audio_key") or s.get("audio_text_hash") != attendu:
@@ -91,7 +92,7 @@ def sons_a_jour(scenes: list[dict[str, Any]], regles, reglages) -> bool:
 
 def scenes_de(base: Base, video_id: str) -> list[dict[str, Any]]:
     lignes = base.lire("promo_scenes", COLONNES_SCENE, {"video_id": f"eq.{video_id}"})
-    return sorted(lignes, key=lambda s: (float(s.get("position") or 0), str(s.get("id"))))
+    return sorted(lignes, key=lambda s: (float(s.get("sort_order") or 0), str(s.get("id"))))
 
 
 def prochaine(base: Base) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
@@ -129,7 +130,8 @@ class PlanScene:
     voix_s: float = 0.0
     media: Path | None = None
     son: Path | None = None
-    debut: float = 0.0  # extrait de leçon : début dans la vidéo de la leçon
+    debut: float = 0.0  # clip ou extrait de leçon : début de la coupe (lesson_start_s)
+    media_s: float | None = None  # clip ou extrait : longueur de la coupe (lesson_end_s − lesson_start_s)
     texte_ecran: str = ""
     texte_voix: str = ""  # sous-titres (M. Beta seulement)
     son_du_clip: bool = False
@@ -142,6 +144,18 @@ def duree_scene(kind: str, hint: float | None, voix_s: float, media_s: float | N
     if voix_s > 0:
         base_s = max(base_s, voix_s + APRES_VOIX_S + FONDU)
     return round(max(MINI_SCENE_S, base_s), 3)
+
+
+def coupe(debut: Any, fin: Any, longueur: float | None) -> tuple[float, float]:
+    """Début et longueur d'une coupe (lesson_start_s, lesson_end_s) dans un média de `longueur` secondes.
+    Sans début : 0 ; sans fin : jusqu'au bout du média ; une fin trop loin est ramenée au bout du média."""
+    d = float(debut) if debut not in (None, "") else 0.0
+    f = float(fin) if fin not in (None, "") else (longueur if longueur is not None else 0.0)
+    if longueur is not None:
+        f = min(f, longueur)
+    if d < 0 or f - d <= 0:
+        raise ErreurVideo(MSG_COUPE)
+    return round(d, 3), round(f - d, 3)
 
 
 def duree_totale(durees: list[float]) -> float:
@@ -362,8 +376,10 @@ def segment(outil: str, i: int, p: PlanScene, w: int, h: int, dossier: Path, cal
         args += ["-loop", "1", "-framerate", str(FPS), "-t", f"{p.duree:.3f}", "-i", str(p.media)]
         visuel = f"[0:v]scale={int(w * 1.25)}:{int(h * 1.25)},setsar=1,{_zoom(i, n, w, h, p.kind == 'image')}"
     else:  # clip ou extrait : recadré au format, dernière image tenue si la voix est plus longue
-        if p.kind == "lecon":
+        if p.debut > 0:
             args += ["-ss", f"{p.debut:.3f}"]
+        if p.media_s:
+            args += ["-t", f"{p.media_s:.3f}"]  # la coupe s'arrête à lesson_end_s, même si la voix est plus longue
         args += ["-i", str(p.media)]
         visuel = (f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,fps={FPS},"
                   f"tpad=stop_mode=clone:stop_duration={p.duree:.3f}")
@@ -476,7 +492,7 @@ def _fichier(base: Base, bucket: str, cle: str, chemin: Path, message: str) -> P
 
 def _extrait(base: Base, outil: str, s: dict[str, Any], dossier: Path, i: int) -> Path:
     """La vidéo de la leçon (ses parties mises bout à bout) d'un extrait."""
-    lignes = base.lire("lesson_video_exports", "id,status,storage_keys", {"id": f"eq.{s.get('lesson_video_id')}"})
+    lignes = base.lire("lesson_video_exports", "id,status,storage_keys", {"id": f"eq.{s.get('export_id')}"})
     cles = [k for k in ((lignes[0].get("storage_keys") if lignes else None) or []) if k]
     if not cles:
         raise ErreurVideo(MSG_MEDIA)
@@ -492,20 +508,20 @@ def _extrait(base: Base, outil: str, s: dict[str, Any], dossier: Path, i: int) -
 
 def preparer(base: Base, video: dict[str, Any], scenes: list[dict[str, Any]], dossier: Path, outil: str) -> list[PlanScene]:
     """Télécharge médias et sons, mesure les durées, et rend le plan des scènes (dans l'ordre)."""
-    w, h = FORMATS.get(str(video.get("format")), FORMATS["vertical"])
+    w, h = FORMATS.get(str(video.get("format")), FORMATS["9:16"])
     plan: list[PlanScene] = []
     for i, s in enumerate(scenes):
         kind = str(s.get("kind") or "titre")
         voix = str(s.get("voice") or "aucune")
         son: Path | None = None
         texte_voix = ""
-        if voix == "mbeta" and str(s.get("voice_text") or "").strip():
+        if voix == "mbeta" and str(s.get("spoken_text") or "").strip():
             son = _fichier(base, BUCKET, str(s.get("audio_key") or ""), dossier / f"voix-{i:03d}.mp3", MSG_SON) if s.get("audio_key") else None
             if son is None:
                 raise ErreurVideo(MSG_SON)
-            texte_voix = str(s.get("voice_text") or "")
-        elif voix == "moi" and s.get("voice_key"):
-            son = _fichier(base, BUCKET, str(s["voice_key"]), dossier / f"voix-{i:03d}.son", MSG_MEDIA)
+            texte_voix = str(s.get("spoken_text") or "")
+        elif voix == "enregistrement" and s.get("recording_key"):
+            son = _fichier(base, BUCKET, str(s["recording_key"]), dossier / f"voix-{i:03d}.son", MSG_MEDIA)
         voix_s = duree_media(son, outil) if son else 0.0
         media: Path | None = None
         media_s: float | None = None
@@ -521,23 +537,21 @@ def preparer(base: Base, video: dict[str, Any], scenes: list[dict[str, Any]], do
             if not s.get("media_key"):
                 raise ErreurVideo(MSG_MEDIA)
             media = _fichier(base, BUCKET, str(s["media_key"]), dossier / f"clip-{i:03d}.mp4", MSG_MEDIA)
-            media_s = duree_media(media, outil)
+            debut, media_s = coupe(s.get("lesson_start_s"), s.get("lesson_end_s"), duree_media(media, outil))
             son_du_clip = a_du_son(media, outil)
         elif kind == "lecon":
             media = _extrait(base, outil, s, dossier, i)
-            debut = float(s.get("clip_start_s") or 0)
-            fin = float(s.get("clip_end_s") or 0)
-            if fin <= debut:
-                raise ErreurVideo(MSG_MEDIA)
-            media_s = fin - debut
+            if s.get("lesson_end_s") in (None, ""):
+                raise ErreurVideo(MSG_COUPE)
+            debut, media_s = coupe(s.get("lesson_start_s"), s.get("lesson_end_s"), None)
             son_du_clip = a_du_son(media, outil)
         else:  # titre seul
             kind = "titre"
-            media = _png(carte_titre(str(s.get("screen_text") or ""), w, h), dossier / f"titre-{i:03d}.png")
+            media = _png(carte_titre(str(s.get("on_screen") or ""), w, h), dossier / f"titre-{i:03d}.png")
         hint = s.get("duration_hint_s")
         duree = duree_scene(kind, float(hint) if hint not in (None, "") else None, voix_s, media_s)
-        plan.append(PlanScene(kind=kind, duree=duree, voix_s=voix_s, media=media, son=son, debut=debut,
-                              texte_ecran="" if kind == "titre" else str(s.get("screen_text") or ""),
+        plan.append(PlanScene(kind=kind, duree=duree, voix_s=voix_s, media=media, son=son, debut=debut, media_s=media_s,
+                              texte_ecran="" if kind == "titre" else str(s.get("on_screen") or ""),
                               texte_voix=texte_voix, son_du_clip=son_du_clip))
     return plan
 
@@ -563,7 +577,7 @@ def fabriquer(base: Base, video: dict[str, Any], scenes: list[dict[str, Any]], d
         if not scenes:
             raise ErreurVideo(MSG_VIDE)
         outil = outil or montage.ffmpeg()
-        w, h = FORMATS.get(str(video.get("format")), FORMATS["vertical"])
+        w, h = FORMATS.get(str(video.get("format")), FORMATS["9:16"])
         plan = preparer(base, video, scenes, dossier, outil)
         durees = [p.duree for p in plan]
         prevue = duree_totale(durees)
@@ -617,7 +631,7 @@ def fabriquer(base: Base, video: dict[str, Any], scenes: list[dict[str, Any]], d
         cle = f"sorties/{ident}.mp4"
         base.televerser(BUCKET, cle, contenu, "video/mp4")
         duree = int(round(reelle))
-        base.rpc("promo_video_done", {"p_id": ident, "p_key": cle, "p_duration": duree, "p_size": len(contenu), "p_error": None})
+        base.rpc("promo_video_done", {"p_id": ident, "p_keys": [cle], "p_duration": duree, "p_size": len(contenu), "p_error": None})
         journal(f"Vidéo publicitaire prête : {len(plan)} scène(s), {duree} s, {len(contenu) // 1024} Ko, {kbps} kbit/s.")
         return Resultat(cle=cle, duree=duree, taille=len(contenu), scenes=len(plan))
     except ErreurVideo as e:
@@ -635,7 +649,7 @@ def fabriquer(base: Base, video: dict[str, Any], scenes: list[dict[str, Any]], d
 
 def _echec(base: Base, ident: str, message: str, journal: Callable[[str], None]) -> None:
     try:
-        base.rpc("promo_video_done", {"p_id": ident, "p_key": None, "p_duration": None, "p_size": None, "p_error": message})
+        base.rpc("promo_video_done", {"p_id": ident, "p_keys": [], "p_duration": None, "p_size": None, "p_error": message})
     except Exception:  # noqa: BLE001
         journal("Impossible d’enregistrer l’échec de la vidéo publicitaire (nouvel essai au prochain passage).")
     journal("Vidéo publicitaire en échec.")

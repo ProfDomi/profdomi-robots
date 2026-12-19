@@ -257,7 +257,7 @@ def elements_publicite(sb: Supabase, regles, reglages, voix: str, forcer: frozen
     try:
         videos = sb.lire("promo_videos", "id,status", {"status": "eq.en_attente"})
         ids = sorted({str(v["id"]) for v in videos})
-        scenes = sb.lire_parmi("promo_scenes", "id,video_id,position,voice,voice_text,audio_key,audio_text_hash", "video_id", ids) if ids else []
+        scenes = sb.lire_parmi("promo_scenes", "id,video_id,sort_order,voice,spoken_text,audio_key,audio_text_hash", "video_id", ids) if ids else []
     except Exception:  # noqa: BLE001
         return []
     rp = reglages_du_professeur(reglages, voix)

@@ -133,15 +133,21 @@ def nettoyer(base: Base, limite: int = LOT_NETTOYAGE) -> tuple[int, int]:
 
 
 def cles_publicite(reponse: Any) -> list[str]:
-    """La réponse de promo_storage_cleanup() : {keys: [...]}, une liste de chemins, ou des lignes {key|path}.
+    """La réponse de promo_storage_cleanup() : plusieurs lignes {video_id, keys: [...]} (base n° 77), dont les clés sont
+    réunies ; accepte aussi {keys: [...]}, une liste de chemins ou des lignes {key|path}.
     Seulement des chemins relatifs du seau (sans « .. » ni « / » au début), sans doublon."""
-    if isinstance(reponse, list) and len(reponse) == 1 and isinstance(reponse[0], dict) and "keys" in reponse[0]:
-        reponse = reponse[0]
     if isinstance(reponse, dict):
-        reponse = reponse.get("keys") or []
-    out: list[str] = []
+        reponse = [reponse]
+    brutes: list[Any] = []
     for x in reponse if isinstance(reponse, list) else []:
-        cle = x if isinstance(x, str) else (x.get("key") or x.get("path") if isinstance(x, dict) else None)
+        if isinstance(x, dict) and "keys" in x:
+            brutes.extend(x.get("keys") or [])
+        elif isinstance(x, dict):
+            brutes.append(x.get("key") or x.get("path"))
+        else:
+            brutes.append(x)
+    out: list[str] = []
+    for cle in brutes:
         if isinstance(cle, str):
             cle = cle.strip()
             if cle and not cle.startswith("/") and ".." not in cle.split("/") and cle not in out:

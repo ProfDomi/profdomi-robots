@@ -22,7 +22,7 @@ def videos():
 
 
 def scene(ident, video="v1", voice="mbeta", texte=TEXTE, **kw):
-    return {"id": ident, "video_id": video, "position": kw.pop("position", 1), "voice": voice, "voice_text": texte,
+    return {"id": ident, "video_id": video, "sort_order": kw.pop("sort_order", 1), "voice": voice, "spoken_text": texte,
             "audio_key": kw.pop("audio_key", None), "audio_text_hash": kw.pop("audio_text_hash", None), **kw}
 
 
@@ -30,7 +30,7 @@ def test_seulement_mbeta_des_videos_en_attente_et_sons_pas_a_jour():
     a_jour = empreinte_promo(TEXTE, REGLES, REGLAGES)
     scenes = [
         scene("s1"),
-        scene("s2", voice="moi"),
+        scene("s2", voice="enregistrement"),
         scene("s3", voice="aucune"),
         scene("s4", video="v2"),
         scene("s5", video="v3"),
@@ -56,7 +56,7 @@ def test_empreinte_comme_les_autres_sons():
 
 
 def test_priorite_avant_tout():
-    promo = elements_promo(videos(), [scene("s9", position=2), scene("s1", position=1)], REGLES, REGLAGES)
+    promo = elements_promo(videos(), [scene("s9", sort_order=2), scene("s1", sort_order=1)], REGLES, REGLAGES)
     lecon = Element(genre="phrase", id="p1", lesson_id="L1", version_id="V1", statut="publie", texte="x", texte_normalise="x",
                     empreinte="e", ancien_audio_key=None, ordre=(0, 0))
     mbeta = Element(genre="mbeta", id="m1", lesson_id="phrases", version_id="", statut="publie", texte="x", texte_normalise="x",
@@ -102,7 +102,7 @@ class FauxSb:
 
 
 def test_lecture_dans_la_base_avec_la_voix_de_m_beta():
-    sb = FauxSb([scene("s1"), scene("s2", voice="moi")])
+    sb = FauxSb([scene("s1"), scene("s2", voice="enregistrement")])
     els = generer.elements_publicite(sb, REGLES, REGLAGES, FICHIER_REFERENCE)
     assert [(e.id, e.voix, e.nom_professeur) for e in els] == [("s1", FICHIER_REFERENCE, "M. Beta")]
     assert generer.elements_publicite(FauxSb([], panne=True), REGLES, REGLAGES, FICHIER_REFERENCE) == []  # base pas à jour
@@ -147,7 +147,7 @@ def test_texte_change_pendant_la_fabrication(monkeypatch, tmp_path):
     monkeypatch.setattr(synthese, "en_mp3", lambda *a: b"mp3")
     sb = FauxSb([scene("s1")])
     el = generer.elements_publicite(sb, REGLES, REGLAGES, FICHIER_REFERENCE)[0]
-    sb.tables["promo_scenes"][0]["voice_text"] = "Un autre texte."
+    sb.tables["promo_scenes"][0]["spoken_text"] = "Un autre texte."
     generer.traiter(sb, FauxSynth(), el, REGLES, REGLAGES, tmp_path, Bilan())
     assert sb.tables["promo_scenes"][0]["audio_text_hash"] is None  # refait au prochain passage
 

@@ -419,7 +419,7 @@ def elements_promo(videos, scenes, regles, reglages, forcer=frozenset()) -> list
         if s.get("voice") != "mbeta" or str(s.get("video_id")) not in attente:
             continue
         v = {"lesson_id": STATUT_PUBLICITE, "id": str(s["video_id"]), "status": STATUT_PUBLICITE}
-        e = _element("promo", str(s["id"]), v, str(s.get("voice_text") or ""), regles, reglages, s, (int(s.get("position") or 0), 0), forcer)
+        e = _element("promo", str(s["id"]), v, str(s.get("spoken_text") or ""), regles, reglages, s, (int(s.get("sort_order") or 0), 0), forcer)
         if e:
             out.append(e)
     return out
@@ -443,7 +443,7 @@ def texte_lu(genre: str, ligne: dict[str, Any], langue: str = "fr") -> str:
     if genre == "figure":
         return texte_figure(ligne)
     if genre == "promo":
-        return str(ligne.get("voice_text") or "")
+        return str(ligne.get("spoken_text") or "")
     return str(ligne.get("text") or "")
 
 

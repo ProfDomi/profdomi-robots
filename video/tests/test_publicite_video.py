@@ -27,7 +27,7 @@ def _ff(*args: str) -> None:
 def medias(tmp_path_factory) -> dict[str, bytes]:
     d = tmp_path_factory.mktemp("medias")
     _ff("-f", "lavfi", "-i", "testsrc2=s=1600x1200", "-frames:v", "1", str(d / "photo.jpg"))
-    _ff("-f", "lavfi", "-i", "testsrc=s=1280x720:r=25:d=20", "-f", "lavfi", "-i", "sine=f=330:d=20",
+    _ff("-f", "lavfi", "-i", "testsrc=s=1280x720:r=25:d=25", "-f", "lavfi", "-i", "sine=f=330:d=25",
         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(d / "clip.mp4"))
     for n, f in enumerate([220, 440]):
         _ff("-f", "lavfi", "-i", "color=c=0x14213D:s=1280x720:r=1:d=20", "-f", "lavfi", "-i", f"sine=f={f}:d=20",
@@ -43,6 +43,23 @@ def _empreinte(texte: str) -> str:
     from voix.mbeta.texte import charger_regles, charger_reglages
 
     return empreinte_promo(texte, charger_regles(), charger_reglages())
+
+
+# Les noms exacts de la base n° 76/77 : la fausse base refuse toute autre colonne ou tout autre argument.
+SCHEMA = {
+    "promo_videos": {"id", "title", "format", "music_key", "music_volume", "status", "output_keys", "duration_s", "size_bytes",
+                     "error", "created_by", "created_at", "updated_at", "requested_at", "done_at", "sources_deleted_at"},
+    "promo_scenes": {"id", "video_id", "sort_order", "kind", "media_key", "export_id", "lesson_start_s", "lesson_end_s",
+                     "on_screen", "voice", "spoken_text", "recording_key", "duration_hint_s", "audio_key", "audio_text_hash"},
+    "lesson_video_exports": {"id", "status", "storage_keys"},
+}
+ARGS_RPC = {"promo_video_done": {"p_id", "p_keys", "p_duration", "p_size", "p_error"}}
+
+
+def _colonnes(table: str, select: str) -> None:
+    if table in SCHEMA:
+        inconnues = set(select.split(",")) - SCHEMA[table]
+        assert not inconnues, f"colonnes hors schéma n° 76/77 : {sorted(inconnues)}"
 
 
 class FausseBase:
@@ -69,7 +86,10 @@ class FausseBase:
 
     def rpc(self, nom: str, args: dict[str, Any]) -> Any:
         self.appels.append(("rpc", nom, args))
+        if nom in ARGS_RPC:
+            assert set(args) == ARGS_RPC[nom], sorted(args)
         if nom == "promo_video_done":
+            assert isinstance(args["p_keys"], list)
             v = self.tables["promo_videos"][0]
             v["status"] = "echec" if args.get("p_error") else "prete"
         if nom == "video_export_next":
@@ -80,6 +100,7 @@ class FausseBase:
 
     def lire(self, table: str, select: str, filtres: dict[str, str] | None = None) -> list[dict[str, Any]]:
         self.appels.append(("lire", table, dict(filtres or {})))
+        _colonnes(table, select)
         if table not in self.tables:
             return []
         rows = self.tables[table]
@@ -91,6 +112,7 @@ class FausseBase:
         return [dict(r) for r in rows]
 
     def lire_parmi(self, table, select, colonne, valeurs):
+        _colonnes(table, select)
         return [dict(r) for r in self.tables.get(table, []) if r.get(colonne) in valeurs]
 
     def telecharger(self, bucket: str, chemin: str) -> bytes:
@@ -106,6 +128,7 @@ class FausseBase:
 
     def modifier(self, table, ident, valeurs):
         self.appels.append(("modifier", table, ident, dict(valeurs)))
+        assert set(valeurs) <= SCHEMA[table]
         for r in self.tables[table]:
             if r["id"] == ident:
                 r.update(valeurs)
@@ -114,20 +137,20 @@ class FausseBase:
 
 def scenes_2min05() -> list[dict[str, Any]]:
     """6 scènes : 8 + 30 + 25 + 20 + 20 + 20 = 123 s ; + 5 s de carte de fin − 6 fondus de 0,5 s = 125 s (2 min 05 s)."""
-    vide = {"media_key": None, "lesson_video_id": None, "clip_start_s": None, "clip_end_s": None, "screen_text": None, "voice": "aucune",
-            "voice_text": None, "voice_key": None, "audio_key": None, "audio_text_hash": None, "duration_hint_s": None}
+    vide = {"media_key": None, "export_id": None, "lesson_start_s": None, "lesson_end_s": None, "on_screen": None, "voice": "aucune",
+            "spoken_text": None, "recording_key": None, "audio_key": None, "audio_text_hash": None, "duration_hint_s": None}
     return [
-        {**vide, "id": "s1", "video_id": "v1", "position": 1, "kind": "titre", "screen_text": "Le BAC approche", "duration_hint_s": 8},
-        {**vide, "id": "s2", "video_id": "v1", "position": 2, "kind": "image", "media_key": "medias/v1/s2-1.jpg",
-         "screen_text": "Révisez chaque soir", "voice": "mbeta", "voice_text": TEXTE_MBETA, "audio_key": "sons/s2.mp3",
+        {**vide, "id": "s1", "video_id": "v1", "sort_order": 1, "kind": "titre", "on_screen": "Le BAC approche", "duration_hint_s": 8},
+        {**vide, "id": "s2", "video_id": "v1", "sort_order": 2, "kind": "image", "media_key": "medias/v1/s2-1.jpg",
+         "on_screen": "Révisez chaque soir", "voice": "mbeta", "spoken_text": TEXTE_MBETA, "audio_key": "sons/s2.mp3",
          "audio_text_hash": _empreinte(TEXTE_MBETA), "duration_hint_s": 30},
-        {**vide, "id": "s3", "video_id": "v1", "position": 3, "kind": "image", "media_key": "medias/v1/s2-1.jpg",
-         "voice": "moi", "voice_key": "voix/v1/s3-1.webm", "duration_hint_s": 25},
-        {**vide, "id": "s4", "video_id": "v1", "position": 4, "kind": "clip", "media_key": "medias/v1/s4-1.mp4",
-         "screen_text": "Témoignage", "duration_hint_s": 20},
-        {**vide, "id": "s5", "video_id": "v1", "position": 5, "kind": "lecon", "lesson_video_id": "lx1",
-         "clip_start_s": 10, "clip_end_s": 30, "duration_hint_s": 20},
-        {**vide, "id": "s6", "video_id": "v1", "position": 6, "kind": "image", "media_key": "medias/v1/s2-1.jpg", "duration_hint_s": 20},
+        {**vide, "id": "s3", "video_id": "v1", "sort_order": 3, "kind": "image", "media_key": "medias/v1/s2-1.jpg",
+         "voice": "enregistrement", "recording_key": "voix/v1/s3-1.webm", "duration_hint_s": 25},
+        {**vide, "id": "s4", "video_id": "v1", "sort_order": 4, "kind": "clip", "media_key": "medias/v1/s4-1.mp4",
+         "lesson_start_s": 3, "lesson_end_s": 23, "on_screen": "Témoignage", "duration_hint_s": 20},  # clip de 25 s coupé : 20 s
+        {**vide, "id": "s5", "video_id": "v1", "sort_order": 5, "kind": "lecon", "export_id": "lx1",
+         "lesson_start_s": 10, "lesson_end_s": 30, "duration_hint_s": 20},
+        {**vide, "id": "s6", "video_id": "v1", "sort_order": 6, "kind": "image", "media_key": "medias/v1/s2-1.jpg", "duration_hint_s": 20},
     ]
 
 
@@ -161,7 +184,7 @@ def verifier_sortie(base: FausseBase, fmt: str, dossier: Path) -> None:
     done = [a for a in base.appels if a[:2] == ("rpc", "promo_video_done")]
     assert len(done) == 1
     args = done[0][2]
-    assert args == {"p_id": "v1", "p_key": "sorties/v1.mp4", "p_duration": 125, "p_size": len(contenu), "p_error": None}
+    assert args == {"p_id": "v1", "p_keys": ["sorties/v1.mp4"], "p_duration": 125, "p_size": len(contenu), "p_error": None}
     assert base.tables["promo_videos"][0]["status"] == "prete"
 
 
@@ -175,6 +198,43 @@ def test_plan_et_duree():
     assert pub.duree_scene("clip", 99, 0, 20.0) == 20.0  # la durée du clip compte
     assert pub.duree_totale([8, 30, 25, 20, 20, 20]) == 125.0
     assert pub.duree_totale([]) == 0
+
+
+def test_coupe_lesson_start_end():
+    assert pub.coupe(3, 23, 25.0) == (3.0, 20.0)  # clip coupé
+    assert pub.coupe(None, None, 25.0) == (0.0, 25.0)  # clip entier
+    assert pub.coupe(5, None, 25.0) == (5.0, 20.0)  # jusqu'au bout
+    assert pub.coupe(5, 99, 25.0) == (5.0, 20.0)  # fin ramenée au bout du clip
+    assert pub.coupe(10, 30, None) == (10.0, 20.0)  # extrait de leçon
+    for d, f, n in [(8, 8, 25.0), (9, 4, 25.0), (30, None, 25.0), (-1, 5, 25.0), (0, None, None)]:
+        with pytest.raises(pub.ErreurVideo, match="La coupe d’une scène est invalide"):
+            pub.coupe(d, f, n)
+
+
+def test_noms_exacts_de_la_base_76_77():
+    import inspect
+
+    import voix.generer as generer
+    import voix.mbeta.selection as selection
+
+    assert set(pub.FORMATS) == {"9:16", "16:9"}
+    assert set(pub.COLONNES_SCENE.split(",")) <= SCHEMA["promo_scenes"]
+    assert set(pub.COLONNES_VIDEO.split(",")) <= SCHEMA["promo_videos"]
+    assert pub.SITE == "__SITE__" and pub.SITE_URL == "https://__SITE__"
+    anciens = ["position", "lesson_video_id", "clip_start_s", "clip_end_s", "screen_text", "voice_text", "voice_key",
+               '"p_key"', '"moi"', '"vertical"', '"horizontal"']
+    for module in (pub, generer, selection):
+        source = inspect.getsource(module)
+        assert [a for a in anciens if a in source] == [], module.__name__
+
+
+def test_plan_avec_coupes(medias, tmp_path):
+    base = FausseBase("9:16", medias)
+    plan = pub.preparer(base, base.tables["promo_videos"][0], pub.scenes_de(base, "v1"), tmp_path, ffmpeg())
+    clip, lecon = plan[3], plan[4]
+    assert (clip.kind, clip.debut, clip.media_s, clip.duree) == ("clip", 3.0, 20.0, 20.0)
+    assert (lecon.kind, lecon.debut, lecon.media_s, lecon.duree) == ("lecon", 10.0, 20.0, 20.0)
+    assert plan[2].son is not None and plan[1].texte_voix  # enregistrement et voix de M. Beta
 
 
 def test_sous_titres_lignes_courtes_calees_sur_le_son():
@@ -199,7 +259,7 @@ def test_sons_a_jour():
     r, g = charger_regles(), charger_reglages()
     s = scenes_2min05()
     assert pub.sons_a_jour(s, r, g)
-    s[1]["voice_text"] = "Un autre texte."  # le son n'est plus à jour
+    s[1]["spoken_text"] = "Un autre texte."  # le son n'est plus à jour
     assert not pub.sons_a_jour(s, r, g)
     s[1]["audio_key"] = None
     assert not pub.sons_a_jour(s, r, g)
@@ -208,28 +268,28 @@ def test_sons_a_jour():
 def test_attente_tant_que_le_son_n_est_pas_a_jour(medias):
     scenes = scenes_2min05()
     scenes[1]["audio_text_hash"] = "ancienne"
-    base = FausseBase("vertical", medias, scenes)
+    base = FausseBase("9:16", medias, scenes)
     assert not pub.a_faire(base) and pub.prochaine(base) is None
     scenes[1]["audio_text_hash"] = _empreinte(TEXTE_MBETA)
     assert pub.a_faire(base)
-    assert not pub.a_faire(FausseBase("vertical", medias, scenes, statut="prete"))
+    assert not pub.a_faire(FausseBase("9:16", medias, scenes, statut="prete"))
 
 
 def test_refus_sous_deux_minutes(medias, tmp_path):
     scenes = scenes_2min05()[:3]  # 8 + 30 + 25 + 5 − 1,5 = 66,5 s
-    base = FausseBase("vertical", medias, scenes)
+    base = FausseBase("9:16", medias, scenes)
     lignes: list[str] = []
     assert pub.executer(base, tmp_path, journal=lignes.append) is True
     done = [a for a in base.appels if a[:2] == ("rpc", "promo_video_done")]
     assert done[0][2]["p_error"] == "La vidéo dure moins de 2 minutes (66 s)."
-    assert done[0][2]["p_key"] is None
+    assert done[0][2]["p_keys"] == []
     assert ("modifier", "promo_videos", "v1", {"status": "en_cours"}) in base.appels
     assert base.envoyes == {} and base.tables["promo_videos"][0]["status"] == "echec"
     assert "Rentrée" not in "\n".join(lignes)
 
 
 def test_erreur_imprevue_code_court(medias, tmp_path, monkeypatch):
-    base = FausseBase("vertical", medias)
+    base = FausseBase("9:16", medias)
 
     def casse(*a, **k):
         raise KeyError("x")
@@ -242,7 +302,7 @@ def test_erreur_imprevue_code_court(medias, tmp_path, monkeypatch):
 
 
 def test_media_absent(medias, tmp_path):
-    base = FausseBase("vertical", medias)
+    base = FausseBase("9:16", medias)
     del base.fichiers["publicite/medias/v1/s4-1.mp4"]
     pub.executer(base, tmp_path, journal=lambda _: None)
     err = [a for a in base.appels if a[:2] == ("rpc", "promo_video_done")][0][2]["p_error"]
@@ -267,10 +327,10 @@ def test_cartes_et_calques():
 
 
 def test_bout_en_bout_horizontal(medias, tmp_path):
-    base = FausseBase("horizontal", medias)
+    base = FausseBase("16:9", medias)
     lignes: list[str] = []
     assert pub.executer(base, tmp_path, journal=lignes.append) is True
-    verifier_sortie(base, "horizontal", tmp_path)
+    verifier_sortie(base, "16:9", tmp_path)
     # Journal : des nombres seulement (ni titre, ni texte de scène, ni chemin).
     texte = "\n".join(lignes)
     assert "Vidéo publicitaire prête : 6 scène(s), 125 s" in texte
@@ -288,7 +348,7 @@ def test_lancement_comme_le_workflow_vertical(medias, tmp_path):
         "import test_publicite_video as t\n"
         "import voix.mbeta.supabase as client\n"
         f"medias = pickle.loads(Path({str(tmp_path / 'medias.pkl')!r}).read_bytes())\n"
-        "base = t.FausseBase('vertical', medias)\n"
+        "base = t.FausseBase('9:16', medias)\n"
         "class Reponse:\n"
         "    def __init__(self, v): self.v = v; self.content = b'x' if v is not None else b''\n"
         "    def json(self): return self.v\n"

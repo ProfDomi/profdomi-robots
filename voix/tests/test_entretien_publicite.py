@@ -37,8 +37,26 @@ def test_formes_de_reponse():
     assert cles_publicite(["/etc/x", "../autre/seau", "medias/../x", "ok/1.mp4"]) == ["ok/1.mp4"]
 
 
+def test_trois_lignes_de_la_base_77_sont_reunies():
+    # promo_storage_cleanup() renvoie une ligne {video_id, keys} par vidéo : toutes les clés sont effacées.
+    reponse = [
+        {"video_id": "v1", "keys": ["sorties/v1.mp4"]},
+        {"video_id": "v2", "keys": ["medias/v2/s1-1.jpg", "voix/v2/s2-1.webm", "sons/s3.mp3"]},
+        {"video_id": "v3", "keys": ["musique/v3/1.mp3", "medias/v3/s1-1.mp4"]},
+    ]
+    assert cles_publicite(reponse) == ["sorties/v1.mp4", "medias/v2/s1-1.jpg", "voix/v2/s2-1.webm", "sons/s3.mp3",
+                                       "musique/v3/1.mp3", "medias/v3/s1-1.mp4"]
+    b = FausseBase(reponse)
+    assert nettoyer_publicite(b) == (6, 0)
+    assert [c for _, c in b.effaces] == cles_publicite(reponse)
+    assert {bk for bk, _ in b.effaces} == {"publicite"}
+    # Une ligne sans clé, des clés nulles ou en double ne gênent pas.
+    assert cles_publicite([{"video_id": "v1", "keys": None}, {"video_id": "v2", "keys": ["a.mp4", "a.mp4"]},
+                           {"video_id": "v3", "keys": []}]) == ["a.mp4"]
+
+
 def test_efface_dans_publicite_apres_l_appel():
-    b = FausseBase({"keys": ["sorties/v1.mp4", "medias/v1/s1-1.jpg", "voix/v1/s2-1.webm", "musique/v1/1.mp3", "sons/s1.mp3"]})
+    b = FausseBase([{"video_id": "v1", "keys": ["sorties/v1.mp4", "medias/v1/s1-1.jpg", "voix/v1/s2-1.webm", "musique/v1/1.mp3", "sons/s1.mp3"]}])
     assert nettoyer_publicite(b) == (5, 0)
     assert b.appels == [("promo_storage_cleanup", {})]
     assert {bk for bk, _ in b.effaces} == {BUCKET_PUBLICITE} == {"publicite"}
@@ -47,13 +65,13 @@ def test_efface_dans_publicite_apres_l_appel():
 
 def test_par_lots_et_lot_refuse():
     cles = [f"medias/v1/{i}.jpg" for i in range(250)]
-    b = FausseBase({"keys": cles}, refus_lot=1)
+    b = FausseBase([{"video_id": "v1", "keys": cles[:120]}, {"video_id": "v2", "keys": cles[120:]}], refus_lot=1)
     assert nettoyer_publicite(b) == (150, 100)
     assert [len(l) for _, l in b.lots] == [100, 100, 50]
 
 
 def test_rien_a_effacer():
-    b = FausseBase({"keys": []})
+    b = FausseBase([])
     assert nettoyer_publicite(b) == (0, 0)
     assert b.lots == []
 
