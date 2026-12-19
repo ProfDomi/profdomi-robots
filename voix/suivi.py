@@ -6,6 +6,8 @@ Ordre n° 56 : les robots tournent dans le dépôt public profdomi-robots (ROBOT
   (voix, courriels, video). Les minutes sont la durée réelle, arrondie à la minute au-dessus (comme GitHub les compte).
 - entretien : usage_check_alerts(), puis le nettoyage des fichiers des comptes supprimés
   (storage_cleanup_next → suppression par l'API de stockage → storage_cleanup_done). Un fichier déjà absent compte comme effacé.
+  Ordre n° 92 (base n° 77) : puis promo_storage_cleanup() et l'effacement, dans le seau « publicite », des fichiers renvoyés
+  (vidéos publicitaires expirées, médias sources). Les journaux n'affichent que des nombres.
 
 Ne fait jamais échouer le robot : toujours le code de sortie 0 (les étapes ont aussi continue-on-error).
 Secrets (jamais affichés) : SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY.
@@ -27,6 +29,8 @@ from typing import Any, Protocol
 JOBS = ("voix", "courriels", "video")
 STATUTS = ("ok", "erreur", "rien")
 LOT_NETTOYAGE = 200
+BUCKET_PUBLICITE = "publicite"
+LOT_EFFACEMENT = 100  # chemins par appel de suppression
 
 
 def lire_date(iso: str) -> datetime:
@@ -128,6 +132,46 @@ def nettoyer(base: Base, limite: int = LOT_NETTOYAGE) -> tuple[int, int]:
     return len(faits), echecs
 
 
+def cles_publicite(reponse: Any) -> list[str]:
+    """La réponse de promo_storage_cleanup() : plusieurs lignes {video_id, keys: [...]} (base n° 77), dont les clés sont
+    réunies ; accepte aussi {keys: [...]}, une liste de chemins ou des lignes {key|path}.
+    Seulement des chemins relatifs du seau (sans « .. » ni « / » au début), sans doublon."""
+    if isinstance(reponse, dict):
+        reponse = [reponse]
+    brutes: list[Any] = []
+    for x in reponse if isinstance(reponse, list) else []:
+        if isinstance(x, dict) and "keys" in x:
+            brutes.extend(x.get("keys") or [])
+        elif isinstance(x, dict):
+            brutes.append(x.get("key") or x.get("path"))
+        else:
+            brutes.append(x)
+    out: list[str] = []
+    for cle in brutes:
+        if isinstance(cle, str):
+            cle = cle.strip()
+            if cle and not cle.startswith("/") and ".." not in cle.split("/") and cle not in out:
+                out.append(cle)
+    return out
+
+
+def nettoyer_publicite(base: Base) -> tuple[int, int]:
+    """promo_storage_cleanup() (clé serveur) puis effacement des fichiers renvoyés dans « publicite ». (effacés, en échec)."""
+    cles = cles_publicite(base.rpc("promo_storage_cleanup", {}))
+    faits = echecs = 0
+    for i in range(0, len(cles), LOT_EFFACEMENT):
+        lot = cles[i : i + LOT_EFFACEMENT]
+        try:
+            ok = base.effacer(BUCKET_PUBLICITE, lot)
+        except Exception:  # noqa: BLE001
+            ok = False
+        if ok:
+            faits += len(lot)
+        else:
+            echecs += len(lot)
+    return faits, echecs
+
+
 def entretien(base: Base) -> dict[str, Any]:
     """Alertes de consommation puis nettoyage des fichiers ; chaque partie peut échouer sans gêner l'autre."""
     out: dict[str, Any] = {}
@@ -139,6 +183,10 @@ def entretien(base: Base) -> dict[str, Any]:
         out["effaces"], out["echecs"] = nettoyer(base)
     except Exception as e:  # noqa: BLE001
         out["nettoyage_erreur"] = str(e)
+    try:
+        out["publicite_effaces"], out["publicite_echecs"] = nettoyer_publicite(base)
+    except Exception as e:  # noqa: BLE001 - jamais le message (il pourrait citer un chemin) : seulement le type
+        out["publicite_erreur"] = type(e).__name__
     return out
 
 
@@ -202,6 +250,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             r = entretien(base)
             print(f"Suivi : {r.get('alertes', 0)} alerte(s) ; {r.get('effaces', 0)} fichier(s) effacé(s), {r.get('echecs', 0)} en échec.")
+            # Ordre n° 92 : seulement des nombres (jamais un chemin ni un nom).
+            print(f"Publicité : {r.get('publicite_effaces', 0)} fichier(s) effacé(s), {r.get('publicite_echecs', 0)} en échec"
+                  + (" ; nettoyage non fait." if "publicite_erreur" in r else "."))
     except Exception as e:  # noqa: BLE001 - jamais d'échec du robot (et jamais de clé dans le message)
         print(f"Suivi : non noté ({type(e).__name__}).")
     return 0

@@ -75,8 +75,9 @@ def test_nettoyage_des_fichiers_avec_un_fichier_absent():
 
 def test_usage_check_alerts_puis_nettoyage_meme_en_panne():
     b = FausseBase([{"id": 9, "bucket": "copies", "path": "a.jpg"}])
-    assert entretien(b) == {"alertes": 2, "effaces": 1, "echecs": 0}
-    assert [a for a, _ in b.appels] == ["usage_check_alerts", "storage_cleanup_next", "storage_cleanup_done"]
+    # Ordre n° 92 : + le nettoyage du seau « publicite » (promo_storage_cleanup), après les deux autres.
+    assert entretien(b) == {"alertes": 2, "effaces": 1, "echecs": 0, "publicite_effaces": 0, "publicite_echecs": 0}
+    assert [a for a, _ in b.appels] == ["usage_check_alerts", "storage_cleanup_next", "storage_cleanup_done", "promo_storage_cleanup"]
     p = FausseBase([], panne_alertes=True)
     r = entretien(p)
     assert "alertes_erreur" in r and r["effaces"] == 0  # le nettoyage a quand même lieu

@@ -78,6 +78,8 @@ class Base(Protocol):
     def telecharger(self, bucket: str, chemin: str) -> bytes: ...
     def televerser(self, bucket: str, chemin: str, contenu: bytes, type_mime: str) -> None: ...
     def effacer(self, bucket: str, chemins: list[str]) -> None: ...
+    # Ordre n° 92 : passer une vidéo publicitaire « en_cours ».
+    def modifier(self, table: str, ident: str, valeurs: dict[str, Any]) -> Any: ...
 
 
 class BaseSupabase:
@@ -108,6 +110,9 @@ class BaseSupabase:
     def effacer(self, bucket: str, chemins: list[str]) -> None:
         if chemins:
             self._s.effacer(bucket, chemins)
+
+    def modifier(self, table: str, ident: str, valeurs: dict[str, Any]) -> Any:
+        return self._s.modifier(table, ident, valeurs)
 
 
 def _lignes(v: Any) -> list[dict[str, Any]]:
@@ -299,21 +304,28 @@ def executer(base: Base, verifier: bool = False, journal: Callable[[str], None] 
     expirees = expirer(base)
     if expirees:
         journal(f"Vidéos expirées effacées : {expirees}.")
+    from video import publicite
+
     if verifier:
-        travail = a_faire(base)
+        # Ordre n° 92 : une vidéo de leçon OU une vidéo publicitaire prête (sons de M. Beta à jour).
+        travail = a_faire(base) or publicite.a_faire(base)
         journal("Une vidéo est à fabriquer." if travail else "Rien à fabriquer.")
         return 0 if travail else 1
     job = _lignes(base.rpc("video_export_next", {}))
     if not job or not job[0].get("id"):
-        journal("Rien à fabriquer.")
-        return 0
-    debut = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="video-") as tmp:
-        try:
-            fabriquer(base, job[0], Path(tmp), journal=journal)
-        except ErreurVideo:
-            return 0  # l'échec est enregistré : l'étape ne doit pas faire échouer le workflow
-    journal(f"Durée de fabrication : {time.monotonic() - debut:.0f} s.")
+        journal("Aucune vidéo de leçon à fabriquer.")
+    else:
+        debut = time.monotonic()
+        with tempfile.TemporaryDirectory(prefix="video-") as tmp:
+            try:
+                fabriquer(base, job[0], Path(tmp), journal=journal)
+            except ErreurVideo:
+                pass  # l'échec est enregistré : l'étape ne doit pas faire échouer le workflow
+        journal(f"Durée de fabrication : {time.monotonic() - debut:.0f} s.")
+    # Ordre n° 92 : puis une vidéo publicitaire par passage (en_attente → en_cours → promo_video_done).
+    with tempfile.TemporaryDirectory(prefix="publicite-") as tmp:
+        if not publicite.executer(base, Path(tmp), journal=journal):
+            journal("Aucune vidéo publicitaire à fabriquer.")
     return 0
 
 
