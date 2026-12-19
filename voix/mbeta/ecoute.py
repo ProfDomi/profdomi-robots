@@ -169,22 +169,47 @@ class Ecouteur:
         self.nombre = 0
 
     def _texte(self, entree: Any, langue: str) -> str:
+        return self._ecouter(entree, langue, False)[0]
+
+    def _ecouter(self, entree: Any, langue: str, avec_mots: bool) -> tuple[str, list[tuple[float, float]]]:
+        """Le texte entendu et, si demandé (ordre n° 90 : word_timestamps=True), le début et la fin de chaque mot."""
         debut = time.monotonic()
-        segments, _info = self.modele.transcribe(entree, language=langue, beam_size=1, vad_filter=False, condition_on_previous_text=False)
-        texte = " ".join(s.text.strip() for s in segments).strip()
+        segments, _info = self.modele.transcribe(entree, language=langue, beam_size=1, vad_filter=False, condition_on_previous_text=False, word_timestamps=avec_mots)
+        textes, bornes = [], []
+        for s in segments:
+            textes.append(s.text.strip())
+            for w in (getattr(s, "words", None) or []) if avec_mots else []:
+                if w.start is not None and w.end is not None:
+                    bornes.append((float(w.start), float(w.end)))
         self.temps_s += time.monotonic() - debut
         self.nombre += 1
-        return texte
+        return " ".join(textes).strip(), bornes
 
-    def transcrire(self, son: Any, sr: int, langue: str = "fr") -> str:
-        """Un son en mémoire (le modèle attend 16 kHz : rééchantillonnage simple)."""
+    @staticmethod
+    def _en_16k(son: Any, sr: int):
         import numpy as np
 
         x = np.asarray(son, dtype=np.float32)
         if sr != 16000 and len(x):
             n = int(round(len(x) * 16000 / sr))
             x = np.interp(np.linspace(0, len(x) - 1, n), np.arange(len(x)), x).astype(np.float32)
-        return self._texte(x, langue)
+        return x
+
+    def transcrire_mots(self, son: Any, sr: int, langue: str = "fr") -> tuple[str, list[tuple[float, float]]]:
+        """Ordre n° 90 : le texte entendu et les bornes des mots (secondes, mêmes temps que le son donné)."""
+        return self._ecouter(self._en_16k(son, sr), langue, True)
+
+    def ecouter_fichier(self, chemin: str, langue: str = "fr"):
+        """Ordre n° 90 (mode « controle ») : un MP3 déjà fabriqué → (texte, bornes des mots, son à 16 kHz, 16000)."""
+        from faster_whisper import decode_audio
+
+        son = decode_audio(chemin, sampling_rate=16000)
+        texte, bornes = self._ecouter(son, langue, True)
+        return texte, bornes, son, 16000
+
+    def transcrire(self, son: Any, sr: int, langue: str = "fr") -> str:
+        """Un son en mémoire (le modèle attend 16 kHz : rééchantillonnage simple)."""
+        return self._texte(self._en_16k(son, sr), langue)
 
     def transcrire_fichier(self, chemin: str, langue: str = "fr") -> str:
         """Un fichier MP3 déjà fabriqué (mode « controle »)."""

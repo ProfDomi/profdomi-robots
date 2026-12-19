@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Que faire ?"
+        description: "Que faire ? (controle-reparation : « Contrôle et réparation » = réécoute, bruit compris, puis refait les douteux ; 5 h au plus, reprise au passage suivant)"
         type: choice
         default: generation
         options:
@@ -15,6 +15,7 @@ on:
           - simulation
           - mesure
           - controle
+          - controle-reparation
       limite_heures:
         description: "Arrêt propre avant (heures ; 5 h 30 au plus)"
         default: "5.5"
@@ -89,7 +90,7 @@ jobs:
           case "$MODE" in
             mesure)     echo "a_faire=true" >> "$GITHUB_OUTPUT"
                         echo "Mode mesure de vitesse : pas de lecture de Supabase." >> "$GITHUB_STEP_SUMMARY" ;;
-            controle)   python voix/generer.py --verifier-controle ;;
+            controle|controle-reparation) python voix/generer.py --verifier-controle ;;
             simulation) python voix/generer.py --simulation --refaire "$REFAIRE" ;;
             *)          python voix/generer.py --verifier --refaire "$REFAIRE" ;;
           esac
@@ -205,7 +206,7 @@ jobs:
 
       # Ordre n° 55 : le mode contrôle reprend là où il s'était arrêté (progression gardée en cache).
       - name: Retrouver la progression du contrôle
-        if: env.MODE == 'controle'
+        if: env.MODE == 'controle' || env.MODE == 'controle-reparation'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: /home/runner/voix-controle
@@ -222,6 +223,11 @@ jobs:
         run: |
           if [ "$MODE" = "mesure" ]; then
             "$VENV/bin/python" voix/generer.py --mesure
+          elif [ "$MODE" = "controle-reparation" ]; then
+            # Ordre n° 90 : « Contrôle et réparation » (--controle --refaire-douteux), 5 h au plus ; les douteux
+            # pas encore refaits sont gardés avec la progression et repris au passage suivant.
+            LIM=$(awk -v l="$LIMITE" 'BEGIN { print (l + 0 > 0 && l + 0 < 5) ? l : 5 }')
+            "$VENV/bin/python" voix/generer.py --controle --refaire-douteux --limite-heures "$LIM"
           elif [ "$MODE" = "controle" ]; then
             if [ "$REFAIRE_DOUTEUX" = "oui" ]; then
               "$VENV/bin/python" voix/generer.py --controle --refaire-douteux --limite-heures "$LIMITE"
@@ -233,7 +239,7 @@ jobs:
           fi
 
       - name: Garder la progression du contrôle
-        if: always() && env.MODE == 'controle'
+        if: always() && (env.MODE == 'controle' || env.MODE == 'controle-reparation')
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:

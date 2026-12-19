@@ -16,13 +16,25 @@
     "caracteres_par_seconde_max": 25,
     "caracteres_par_seconde_cible": 16,
     "compter_long_tail": false,
-    "silence_fin_ms": 150
+    "silence_fin_ms": 150,
+    "_traine": "Ordre n° 90 : le son est coupé traine_apres_ms après la fin du dernier mot reconnu par l'écoute, avec un fondu de traine_fondu_ms (avant le silence de fin).",
+    "traine_apres_ms": 200,
+    "traine_fondu_ms": 40
   },
   "ecoute": {
     "_aide": "Ordre n° 47 : vérification par l'écoute (faster-whisper, processeur, int8). Ces réglages ne changent pas l'empreinte : les sons déjà faits ne sont pas refaits.",
     "ecoute_active": true,
     "ecoute_modele": "small",
     "ecoute_taux_max": 0.35,
-    "ecoute_mots_min": 3
+    "ecoute_mots_min": 3,
+    "_bruit": "Ordre n° 90 : un passage de plus de bruit_duree_min_s sans mot reconnu, plus fort que max(bruit_seuil_dbfs, min(silence mesuré, bruit_silence_max_dbfs) + bruit_au_dessus_silence_db), rend le morceau douteux (raison « bruit »). Valeurs réglées sur des exemples synthétiques : à confirmer avec le niveau (dB) affiché par le mode contrôle.",
+    "bruit_actif": true,
+    "bruit_duree_min_s": 0.6,
+    "bruit_seuil_dbfs": -45,
+    "bruit_au_dessus_silence_db": 15,
+    "bruit_silence_max_dbfs": -55,
+    "bruit_fenetre_ms": 20,
+    "bruit_trou_max_ms": 100,
+    "bruit_marge_mot_ms": 120
   }
 }

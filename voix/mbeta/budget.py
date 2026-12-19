@@ -90,7 +90,19 @@ def lire_progres(chemin: Path | None = None) -> set[str]:
         return set()
 
 
-def ecrire_progres(faits: set[str], chemin: Path | None = None) -> None:
+def lire_a_refaire(chemin: Path | None = None) -> set[str]:
+    """Ordre n° 90 (« Contrôle et réparation ») : les identifiants douteux pas encore refaits (passage précédent)."""
     c = chemin or chemin_progres()
+    try:
+        v = json.loads(c.read_text(encoding="utf-8"))
+        return {str(x) for x in v.get("a_refaire", [])} if isinstance(v, dict) else set()
+    except (OSError, ValueError):
+        return set()
+
+
+def ecrire_progres(faits: set[str], chemin: Path | None = None, a_refaire: set[str] | None = None) -> None:
+    """Garde la progression du tour ; `a_refaire` None : la liste des douteux à refaire déjà gardée ne change pas."""
+    c = chemin or chemin_progres()
+    garde = lire_a_refaire(c) if a_refaire is None else a_refaire
     c.parent.mkdir(parents=True, exist_ok=True)
-    c.write_text(json.dumps({"faits": sorted(faits)}), encoding="utf-8")
+    c.write_text(json.dumps({"faits": sorted(faits), **({"a_refaire": sorted(garde)} if garde else {})}), encoding="utf-8")
