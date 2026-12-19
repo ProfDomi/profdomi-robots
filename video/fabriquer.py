@@ -28,6 +28,17 @@ MSG_LECON = "La leçon n’a pas pu être lue : la vidéo n’a pas pu être fab
 MSG_GENERAL = "La vidéo n’a pas pu être fabriquée. Réessayez depuis « Mes vidéos »."
 
 
+# Ordre n° 88 : les étapes nommées dans le code d'une erreur imprévue (liste fermée : jamais de texte de leçon).
+ETAPES = ("chargement", "image", "son", "segment", "assemblage", "envoi")
+
+
+def code_erreur(e: BaseException, etape: str) -> str:
+    """« OSError / image » : le nom du type d'erreur et l'étape, rien d'autre (ni message, ni texte de leçon)."""
+    nom = type(e).__name__
+    nom = nom if nom.isidentifier() else "Erreur"
+    return f"{nom} / {etape if etape in ETAPES else 'chargement'}"
+
+
 class ErreurVideo(RuntimeError):
     """Message court en français, envoyé tel quel à la base (jamais de trace technique ni de clé)."""
 
@@ -131,6 +142,7 @@ def fabriquer(base: Base, job: dict[str, Any], dossier: Path, outil: str | None 
     from video import images, montage
 
     ident = str(job["id"])
+    etape = "chargement"
     try:
         d = charger(base, str(job["version_id"]))
         etapes = [e for e in sequence(d) if e.kind != "exam"]
@@ -140,7 +152,9 @@ def fabriquer(base: Base, job: dict[str, Any], dossier: Path, outil: str | None 
                 portrait = base.telecharger(BUCKET_PORTRAITS, d["portrait"])
             except Exception:
                 portrait = None  # l'initiale à la place
+        etape = "image"
         prof = images.medaillon(portrait, d["professeur"])
+        etape = "chargement"
         haut = bandeau(d)
         outil = outil or montage.ffmpeg()
         morceaux: list[montage.Morceau] = []
@@ -154,6 +168,7 @@ def fabriquer(base: Base, job: dict[str, Any], dossier: Path, outil: str | None 
                 texte, longueur = "Fin de la leçon. Bravo !", float(montage.MINI_S)
             else:
                 texte = e.text
+                etape = "son"
                 if e.key:
                     try:
                         contenu = base.telecharger(BUCKET_SONS, e.key)
@@ -164,25 +179,31 @@ def fabriquer(base: Base, job: dict[str, Any], dossier: Path, outil: str | None 
                     longueur = montage.duree_audio(son_path, outil)
                 else:
                     longueur = montage.duree_sans_son(texte)
+            etape = "image"
             img_path.write_bytes(images.png(_image_etape(base, e, texte, haut, prof)))
+            etape = "segment"
             duree += montage.segment(img_path, son_path, longueur, seg, outil)
             morceaux.append(montage.Morceau(seg, seg.stat().st_size, e.kind == "section"))
             img_path.unlink(missing_ok=True)
             if son_path:
                 son_path.unlink(missing_ok=True)
+        etape = "assemblage"
         groupes = montage.parties(morceaux)
         cles: list[str] = []
         taille = 0
         for n, groupe in enumerate(groupes, start=1):
             sortie = dossier / f"partie-{n}.mp4"
+            etape = "assemblage"
             montage.assembler([m.chemin for m in groupe], sortie, outil)
             contenu = sortie.read_bytes()
             if len(contenu) > montage.PARTIE_MAX:
                 raise ErreurVideo("La vidéo est trop lourde pour être enregistrée.")
+            etape = "envoi"
             cle = f"{job['requested_by']}/{ident}-{n}.mp4"
             base.televerser(BUCKET_EXPORTS, cle, contenu, "video/mp4")
             cles.append(cle)
             taille += len(contenu)
+        etape = "envoi"
         base.rpc("video_export_done", {"p_id": ident, "p_keys": cles, "p_duration": duree, "p_size": taille, "p_error": None})
         journal(f"Vidéo prête : {len(etapes)} étapes, {len(cles)} partie(s), {duree} s, {taille // 1024} Ko.")
         return {"keys": cles, "duree": duree, "taille": taille}
@@ -190,7 +211,10 @@ def fabriquer(base: Base, job: dict[str, Any], dossier: Path, outil: str | None 
         _echec(base, ident, str(e), journal)
         raise
     except Exception as e:  # erreur imprévue : message général, jamais la trace
-        msg = str(e) if isinstance(e, montage.ErreurMontage) else MSG_GENERAL
+        # Ordre n° 88 : une ligne technique (type d'erreur et étape), jamais le message ni le texte de la leçon.
+        code = code_erreur(e, etape)
+        journal(f"Erreur technique : {code}.")
+        msg = (str(e) if isinstance(e, montage.ErreurMontage) else MSG_GENERAL) + f" (code : {code})"
         _echec(base, ident, msg, journal)
         raise ErreurVideo(msg) from None
 

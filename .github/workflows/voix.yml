@@ -50,7 +50,7 @@ env:
 jobs:
   verifier:
     name: Vérifier s'il y a des sons à fabriquer
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       a_faire: ${{ steps.verif.outputs.a_faire }}
@@ -117,7 +117,7 @@ jobs:
     name: Fabriquer les sons
     needs: verifier
     if: needs.verifier.outputs.a_faire == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Ordre n° 56 : le robot s'arrête proprement à 5 h 30 ; marge pour l'installation et le journal.
     timeout-minutes: 350
     env:
