@@ -37,6 +37,8 @@ from mbeta.selection import (  # noqa: E402
     ANCIENNES_TABLES,
     BUCKET_REFERENCE,
     BUCKET_SONS,
+    TABLES_A_PART,
+    elements_promo,
     FICHIER_REFERENCE,
     STATUTS_A_TRAITER,
     NOMS_GENRES,
@@ -205,7 +207,8 @@ def collecter(sb: Supabase, regles, reglages, forcer: frozenset[str] = frozenset
             phrases_mbeta = sb.lire(TABLES["mbeta"], colonnes_lang(sb, TABLES["mbeta"], "id,text,sort_order,audio_key,audio_text_hash"))
         except Exception:  # noqa: BLE001
             phrases_mbeta = []
-        return trier(elements_mbeta(phrases_mbeta, regles, reglages, forcer) + elements_lecons(sb, versions, regles, reglages, forcer))
+        promo = elements_publicite(sb, regles, reglages, FICHIER_REFERENCE, forcer)
+        return trier(promo + elements_mbeta(phrases_mbeta, regles, reglages, forcer) + elements_lecons(sb, versions, regles, reglages, forcer))
 
     try:
         phrases_mbeta = sb.lire(TABLES["mbeta"], colonnes_lang(sb, TABLES["mbeta"], "id,professor_id,text,sort_order,audio_key,audio_text_hash"))
@@ -240,18 +243,33 @@ def collecter(sb: Supabase, regles, reglages, forcer: frozenset[str] = frozenset
         out += au_nom_de(elements_mbeta(mes_phrases, regles, rp, forcer) + elements_lecons(sb, mes_versions, regles, rp, forcer, langue), prof, voix)
     if avec_secours:
         absents.append(message_voix_de_secours(avec_secours))
+    # Ordre n° 92 : les scènes publicitaires lues par M. Beta (voix de secours = la sienne), prioritaires.
+    out += elements_publicite(sb, regles, reglages, secours, forcer)
     orphelines = sorted({str(v["lesson_id"]) for v in versions} - servies)
     if orphelines:
         absents.append(f"{len(orphelines)} leçon(s) dont la matière n'a pas de professeur virtuel actif : sautée(s)")
     return trier(out)
 
 
+def elements_publicite(sb: Supabase, regles, reglages, voix: str, forcer: frozenset[str] = frozenset()) -> list[Element]:
+    """Ordre n° 92 (base n° 76) : les scènes `voice = 'mbeta'` des vidéos publicitaires `en_attente`, avec la voix de M. Beta.
+    Tables absentes (base pas encore à jour) : rien."""
+    try:
+        videos = sb.lire("promo_videos", "id,status", {"status": "eq.en_attente"})
+        ids = sorted({str(v["id"]) for v in videos})
+        scenes = sb.lire_parmi("promo_scenes", "id,video_id,position,voice,voice_text,audio_key,audio_text_hash", "video_id", ids) if ids else []
+    except Exception:  # noqa: BLE001
+        return []
+    rp = reglages_du_professeur(reglages, voix)
+    return [replace(e, voix=voix, nom_professeur="M. Beta") for e in elements_promo(videos, scenes, regles, rp, forcer)]
+
+
 def lire_index(sb: Supabase) -> dict[str, list[str]]:
     """Tous les sons déjà fabriqués (toutes tables, toutes versions, toutes leçons), par empreinte."""
     lignes: list[dict] = []
     filtre = {"audio_key": "not.is.null", "audio_text_hash": "not.is.null"}
-    for table in TABLES.values():
-        if table in TABLES_OPTIONNELLES:
+    for table in dict.fromkeys(TABLES.values()):
+        if table in TABLES_OPTIONNELLES or table in TABLES_A_PART:
             continue
         lignes += sb.lire(table, "audio_key,audio_text_hash", filtre)
     for table in (*TABLES_OPTIONNELLES, *ANCIENNES_TABLES):  # ignorées si elles n'existent pas
@@ -264,7 +282,7 @@ def lire_index(sb: Supabase) -> dict[str, list[str]]:
 
 def utilise_ailleurs(sb: Supabase, cle: str) -> bool:
     """Un fichier est-il encore utilisé par une ligne (y compris dans l'ancienne table des sons de fiche) ?"""
-    if any(sb.utilise(t, cle) for t in TABLES.values() if t not in TABLES_OPTIONNELLES):
+    if any(sb.utilise(t, cle) for t in dict.fromkeys(TABLES.values()) if t not in TABLES_OPTIONNELLES and t not in TABLES_A_PART):
         return True
     for table in (*TABLES_OPTIONNELLES, *ANCIENNES_TABLES):
         try:
@@ -329,6 +347,10 @@ def appliquer(sb: Supabase, el: Element, cle: str, regles) -> bool:
             sb.modifier(el.table, el.id, {"audio_text_hash": None})
     # Ancien fichier plus utilisé par personne (dans aucune table) : on l'efface.
     ancien = el.ancien_audio_key
+    if el.genre == "promo":  # ordre n° 92 : toujours sons/<scène>.mp3 (remplacé) ; un autre ancien fichier de la scène est effacé
+        if ancien and ancien != cle:
+            sb.effacer(el.bucket, [ancien])
+        return True
     if ancien and ancien != cle and not utilise_ailleurs(sb, ancien):
         sb.effacer(BUCKET_SONS, [ancien])
     return True
@@ -355,8 +377,10 @@ def passe_reutilisation(sb: Supabase, elements: list[Element], regles, bilan: Bi
             deja_vus[cle] = sb.existe(BUCKET_SONS, cle)
         return deja_vus[cle]
 
-    candidats = [e for e in elements if e.id not in forcer]
+    # Ordre n° 92 : une scène publicitaire est toujours fabriquée (autre seau : pas de copie depuis les leçons).
+    candidats = [e for e in elements if e.id not in forcer and e.genre != "promo"]
     reutilisables, a_fabriquer = repartir(candidats, index, existe)
+    a_fabriquer = [e for e in elements if e.id not in forcer and e.genre == "promo"] + a_fabriquer
     for el, source in reutilisables:
         try:
             reutiliser(sb, el, source, regles)
@@ -451,9 +475,9 @@ def traiter(sb: Supabase, synth, el: Element, regles, reglages, dossier: Path, b
     if res.douteux:
         bilan.douteux.append(ligne_douteuse(el, res.raisons, res.entendu if RAISON in res.raisons else ""))
     mp3 = en_mp3(res.son, synth.sr, dossier / f"{el.id}{'' if el.etape is None else f'-{el.etape}'}.mp3", int(reglages["mp3_kbps"]), int(reglages["frequence_hz"]))
-    sb.televerser(BUCKET_SONS, el.chemin, mp3)
+    sb.televerser(el.bucket, el.chemin, mp3)
     if not appliquer(sb, el, el.chemin, regles):
-        sb.effacer(BUCKET_SONS, [el.chemin])
+        sb.effacer(el.bucket, [el.chemin])
         return False
     return not res.douteux
 
@@ -545,7 +569,7 @@ def generer(limite_heures: float, forcer: frozenset[str] = frozenset(), essayes:
                 print(f"{groupe[0].nom_professeur} : {len(groupe)} élément(s).", flush=True)
                 for el in groupe:
                     n += 1
-                    if el.empreinte in faits and el.id not in forcer:
+                    if el.empreinte in faits and el.id not in forcer and el.genre != "promo":
                         try:  # même texte (et même voix) déjà fabriqué dans cette exécution : réutilisation
                             reutiliser(sb, el, faits[el.empreinte], regles)
                             bilan.reutilises += 1
@@ -572,7 +596,8 @@ def generer(limite_heures: float, forcer: frozenset[str] = frozenset(), essayes:
 
                         bilan.generes += 1
                         bilan.compter(el.genre)
-                        faits[el.empreinte] = el.chemin
+                        if el.genre != "promo":
+                            faits[el.empreinte] = el.chemin
                     except Exception as e:  # un élément en erreur n'arrête pas les autres
                         bilan.erreurs.append(f"{el.genre} {el.id} ({el.statut}) : {type(e).__name__} — {str(e)[:200]}")
                     moyenne = 0.7 * moyenne + 0.3 * (time.monotonic() - t0) if n > 1 else time.monotonic() - t0
@@ -680,7 +705,8 @@ class _Tout(frozenset):
 
 def sons_a_controler(elements: list[Element]) -> list[Element]:
     """Les éléments qui ont déjà un son (mode contrôle : on réécoute, on ne refait rien)."""
-    return [e for e in elements if e.ancien_audio_key]
+    # Ordre n° 92 : les scènes publicitaires sont écoutées à la fabrication (et vite effacées) : pas de contrôle.
+    return [e for e in elements if e.ancien_audio_key and e.genre != "promo"]
 
 
 class Douteux(tuple):

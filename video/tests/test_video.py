@@ -151,7 +151,8 @@ def test_sortie_immediate_quand_il_n_y_a_rien_a_faire():
     assert fab.executer(base, journal=journal.append) == 0
     noms = [a[0] for a in base.appels]
     assert noms.count("video_export_expire") == 2 and "telecharger" not in noms and "video_export_done" not in noms
-    assert journal.count("Rien à fabriquer.") == 2
+    # Ordre n° 92 : sans demande, le passage dit qu'il n'y a ni vidéo de leçon, ni vidéo publicitaire.
+    assert journal == ["Rien à fabriquer.", "Aucune vidéo de leçon à fabriquer.", "Aucune vidéo publicitaire à fabriquer."]
 
 
 def test_expiration_efface_les_fichiers():

@@ -5,3 +5,5 @@ Pillow>=10,<12
 imageio-ffmpeg>=0.5,<1
 # Ordre n° 48 : les formules en image (mathtext), seulement pour l'étape vidéo.
 matplotlib>=3.8,<4
+# Ordre n° 92 : le QR code de la carte de fin des vidéos publicitaires (pur Python, avec Pillow).
+qrcode>=7.4,<9

@@ -15,6 +15,9 @@ from .textes_lus import texte_exercice, texte_figure, texte_partie, texte_phrase
 
 BUCKET_SONS = "lecons-audio"
 BUCKET_REFERENCE = "voix-reference"
+# Ordre n° 92 (base n° 76) : les sons des scènes publicitaires lues par M. Beta (publicite/sons/<scène>.mp3).
+BUCKET_PUBLICITE = "publicite"
+STATUT_PUBLICITE = "publicite"
 # Voix de référence de M. Beta, le premier professeur : ses empreintes restent inchangées (aucun son refait).
 FICHIER_REFERENCE = "m-beta.wav"
 
@@ -33,13 +36,17 @@ TABLES = {
     "figure": "lesson_figures",
     # Ordre n° 54 (base n° 44) : une étape d'un tracé (un son par étape, dans lesson_figures.step_audio).
     "etape": "lesson_figures",
+    # Ordre n° 92 (base n° 76) : une scène de vidéo publicitaire lue par M. Beta (voice = 'mbeta').
+    "promo": "promo_scenes",
 }
+# Tables à part : jamais dans l'index de réutilisation des sons de leçons (autre seau de stockage).
+TABLES_A_PART = ("promo_scenes",)
 # Les phrases courtes des professeurs (accueil, « Très bien ! »…) sont rangées sous ce dossier.
 DOSSIER_PHRASES = "phrases"
 # Ancienne table des sons de fiche (mise à jour n° 5) : lue seulement, pour réutiliser ses sons sans calcul.
 ANCIENNES_TABLES = ("lesson_audio_clips",)
 # Libellés du compte rendu
-NOMS_GENRES = {"mbeta": "phrases des professeurs", "fiche": "fiche", "partie": "titres de parties", "phrase": "phrases", "exemple": "exemples", "exercice": "exercices", "figure": "images", "etape": "étapes de tracés"}
+NOMS_GENRES = {"mbeta": "phrases des professeurs", "fiche": "fiche", "partie": "titres de parties", "phrase": "phrases", "exemple": "exemples", "exercice": "exercices", "figure": "images", "etape": "étapes de tracés", "promo": "scènes publicitaires"}
 
 
 @dataclass(frozen=True)
@@ -75,7 +82,14 @@ class Element:
         return TABLES[self.genre]
 
     @property
+    def bucket(self) -> str:
+        """Ordre n° 92 : le seau du son (« publicite » pour une scène publicitaire, sinon celui des leçons)."""
+        return BUCKET_PUBLICITE if self.genre == "promo" else BUCKET_SONS
+
+    @property
     def chemin(self) -> str:
+        if self.genre == "promo":
+            return chemin_promo(self.id)
         if self.genre == "mbeta":
             return chemin_phrase(self.id, self.empreinte, self.professeur)
         if self.genre == "fiche":
@@ -90,6 +104,11 @@ def chemin_phrase(phrase_id: str, empreinte_hex: str, professeur: str | None = N
     if professeur:
         return f"{DOSSIER_PHRASES}/{professeur}/{phrase_id}-{empreinte_hex[:12]}.mp3"
     return f"{DOSSIER_PHRASES}/{phrase_id}-{empreinte_hex[:12]}.mp3"
+
+
+def chemin_promo(scene_id: str) -> str:
+    """Ordre n° 92 : sons/<id de la scène>.mp3 dans le seau « publicite » (toujours le même chemin, remplacé)."""
+    return f"sons/{scene_id}.mp3"
 
 
 def chemin_fiche(lesson_id: str, version_id: str, partie: str, empreinte_hex: str) -> str:
@@ -386,8 +405,31 @@ def elements_mbeta(phrases, regles, reglages, forcer=frozenset()) -> list[Elemen
 
 
 def trier(elements: list[Element]) -> list[Element]:
-    """Phrases des professeurs d'abord ; puis les leçons publiées ; dans une leçon, la fiche puis le reste dans l'ordre."""
-    return sorted(elements, key=lambda e: (e.genre != "mbeta", PRIORITE[e.statut], e.lesson_id, e.genre != "fiche", e.version_id, e.ordre, e.genre, e.id))
+    """Ordre n° 92 : les scènes publicitaires en attente d'abord (prioritaires) ; puis les phrases des professeurs ;
+    puis les leçons publiées ; dans une leçon, la fiche puis le reste dans l'ordre."""
+    return sorted(elements, key=lambda e: (e.genre != "promo", e.genre != "mbeta", PRIORITE.get(e.statut, -1), e.lesson_id, e.genre != "fiche", e.version_id, e.ordre, e.genre, e.id))
+
+
+def elements_promo(videos, scenes, regles, reglages, forcer=frozenset()) -> list[Element]:
+    """Ordre n° 92 : les scènes `voice = 'mbeta'` des vidéos publicitaires `en_attente` dont le son manque ou n'est plus à jour.
+    `reglages` : ceux de la voix de M. Beta (reglages_du_professeur). Le texte est en français."""
+    attente = {str(v["id"]) for v in videos if v.get("status") == "en_attente"}
+    out = []
+    for s in scenes:
+        if s.get("voice") != "mbeta" or str(s.get("video_id")) not in attente:
+            continue
+        v = {"lesson_id": STATUT_PUBLICITE, "id": str(s["video_id"]), "status": STATUT_PUBLICITE}
+        e = _element("promo", str(s["id"]), v, str(s.get("voice_text") or ""), regles, reglages, s, (int(s.get("position") or 0), 0), forcer)
+        if e:
+            out.append(e)
+    return out
+
+
+def empreinte_promo(texte: str, regles, reglages) -> str | None:
+    """L'empreinte attendue du son d'une scène (même calcul que pour la fabrication) ; None s'il n'y a rien à dire.
+    Le robot des vidéos s'en sert pour savoir si le son d'une scène est à jour."""
+    prep = preparer(texte, "fr", regles, reglages)
+    return prep[1] if prep else None
 
 
 def texte_lu(genre: str, ligne: dict[str, Any], langue: str = "fr") -> str:
@@ -400,6 +442,8 @@ def texte_lu(genre: str, ligne: dict[str, Any], langue: str = "fr") -> str:
         return texte_phrase(ligne)
     if genre == "figure":
         return texte_figure(ligne)
+    if genre == "promo":
+        return str(ligne.get("voice_text") or "")
     return str(ligne.get("text") or "")
 
 

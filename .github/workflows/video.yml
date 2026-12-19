@@ -1,6 +1,7 @@
 name: Vidéos des leçons
 
 # Fabrique une vidéo de leçon par passage (ordre n° 41), toutes les 30 minutes et à la demande.
+# Ordre n° 92 : puis une vidéo publicitaire (promo_videos en_attente, sons de M. Beta à jour) par passage.
 # Sortie en quelques secondes s'il n'y a ni demande ni vidéo expirée. Dépôt public : minutes illimitées (ordre n° 56).
 on:
   schedule:
