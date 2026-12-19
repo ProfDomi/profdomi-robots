@@ -11,9 +11,11 @@ Les journaux ne contiennent ni clé, ni adresse signée, ni nom : seulement des 
 from __future__ import annotations
 
 import os
+import re
 import sys
 import tempfile
 import time
+import traceback
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
@@ -32,11 +34,37 @@ MSG_GENERAL = "La vidéo n’a pas pu être fabriquée. Réessayez depuis « Mes
 ETAPES = ("chargement", "image", "son", "segment", "assemblage", "envoi")
 
 
+_FICHIER = re.compile(r"[A-Za-z0-9_]{1,40}\.py")
+
+
+def _lieu(e: BaseException) -> str | None:
+    """Ordre n° 88 bis : « sequence.py:131 », la dernière ligne de la trace dans video/ ou voix/ (hors tests).
+    Nom du fichier seul (jamais le chemin) et numéro de ligne : aucun texte de leçon possible."""
+    lieu = None
+    for f in traceback.extract_tb(e.__traceback__):
+        parts = Path(f.filename).parts
+        if ("video" in parts or "voix" in parts) and "tests" not in parts:
+            nom = Path(f.filename).name
+            if _FICHIER.fullmatch(nom) and isinstance(f.lineno, int):
+                lieu = f"{nom}:{f.lineno}"
+    return lieu
+
+
 def code_erreur(e: BaseException, etape: str) -> str:
-    """« OSError / image » : le nom du type d'erreur et l'étape, rien d'autre (ni message, ni texte de leçon)."""
+    """« NameError / chargement / sequence.py:131 / nom » : le nom du type d'erreur, l'étape, le fichier et la ligne,
+    et pour une NameError le nom manquant (identifiant Python de moins de 40 caractères). Jamais le message de
+    l'erreur ni le texte de la leçon."""
     nom = type(e).__name__
     nom = nom if nom.isidentifier() else "Erreur"
-    return f"{nom} / {etape if etape in ETAPES else 'chargement'}"
+    morceaux = [nom, etape if etape in ETAPES else "chargement"]
+    lieu = _lieu(e)
+    if lieu:
+        morceaux.append(lieu)
+    if isinstance(e, NameError):
+        manquant = getattr(e, "name", None)
+        if isinstance(manquant, str) and manquant.isidentifier() and len(manquant) < 40:
+            morceaux.append(manquant)
+    return " / ".join(morceaux)
 
 
 class ErreurVideo(RuntimeError):
@@ -248,6 +276,16 @@ def _figures(base: Base, ids: list[str], son: str) -> list[dict]:
         return []
 
 
+def _exercices(base: Base, version_id: str, son: str) -> list[dict]:
+    """Ordre n° 49 : + audio_only (compréhension orale) si la colonne existe (base n° 39).
+    Ordre n° 88 bis : définie AVANT « if __name__ == '__main__' », sinon `python -m video.fabriquer` (le workflow)
+    appelle charger() avant qu'elle existe : NameError à chaque vidéo."""
+    try:
+        return base.lire("exercises", f"id,version_id,after_section_id,type,statement,audio_only,sort_order,{son}", {"version_id": f"eq.{version_id}"})
+    except Exception:  # noqa: BLE001
+        return base.lire("exercises", f"id,version_id,after_section_id,type,statement,sort_order,{son}", {"version_id": f"eq.{version_id}"})
+
+
 def _echec(base: Base, ident: str, message: str, journal: Callable[[str], None]) -> None:
     try:
         base.rpc("video_export_done", {"p_id": ident, "p_keys": [], "p_duration": None, "p_size": None, "p_error": message})
@@ -290,11 +328,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
-
-def _exercices(base, version_id: str, son: str) -> list[dict]:
-    """Ordre n° 49 : + audio_only (compréhension orale) si la colonne existe (base n° 39)."""
-    try:
-        return base.lire("exercises", f"id,version_id,after_section_id,type,statement,audio_only,sort_order,{son}", {"version_id": f"eq.{version_id}"})
-    except Exception:  # noqa: BLE001
-        return base.lire("exercises", f"id,version_id,after_section_id,type,statement,sort_order,{son}", {"version_id": f"eq.{version_id}"})
