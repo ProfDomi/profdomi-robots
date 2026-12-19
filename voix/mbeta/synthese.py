@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .bruit import RAISON_BRUIT, couper_traine, fin_de_parole, passages_bruyants, reglages_bruit
+from .bruit import RAISON_BRUIT, couper_traine, fin_de_parole_sure, passages_bruyants, reglages_bruit
 from .ecoute import RAISON, juger, reglages_ecoute
 from .qualite import Evaluation, avec_bruit, avec_ecoute, avertissements_du_modele, choisir_meilleur, evaluer
 from .texte import decouper, decouper_virgules
@@ -94,8 +94,10 @@ class Synthetiseur:
         if not bornes:
             return ev
         rb = reglages_bruit(self.reglages)
-        fin = fin_de_parole(bornes)
-        return avec_bruit(ev, fin, passages_bruyants(couper_traine(son, self.sr, fin, rb), self.sr, bornes, rb), RAISON_BRUIT)
+        # Retouche : on ne coupe que si le dernier mot entendu est le dernier mot du texte ; sinon (fin None), rien
+        # n'est coupé et le bruit est jugé sur le son tel quel.
+        fin = fin_de_parole_sure(texte, bornes, langue)
+        return avec_bruit(ev, fin, passages_bruyants(couper_traine(son, self.sr, fin, rb), self.sr, bornes, rb, fin), RAISON_BRUIT)
 
     def _morceau(self, texte: str, graine: int, langue: str = "fr"):
         """Fabrique un morceau ; le reprend s'il semble coupé ou si l'écoute ne retrouve pas le texte.
@@ -124,7 +126,8 @@ class Synthetiseur:
                 son = np.concatenate(sons)
                 essais.append((self._evaluer(texte, son, messages_tous, reprise, langue), son))
         ev, son = choisir_meilleur(essais)
-        # Ordre n° 90 : la traîne (souffle, ronflement) est coupée 200 ms après le dernier mot reconnu, avec un fondu.
+        # Ordre n° 90 : la traîne (souffle, ronflement) est coupée 200 ms après le dernier mot reconnu, avec un fondu,
+        # seulement si ce mot est le dernier mot du texte (fin_parole None sinon : rien n'est coupé).
         son = couper_traine(son, self.sr, ev.fin_parole, reglages_bruit(self.reglages))
         # Un petit silence en fin de morceau pour ne jamais couper la dernière syllabe.
         fin = np.zeros(int(self.sr * int(reprise.get("silence_fin_ms", 150)) / 1000), dtype=np.float32)

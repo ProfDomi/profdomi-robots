@@ -11,7 +11,8 @@ np = pytest.importorskip("numpy")
 
 from generer import Douteux, controler, ligne_controle  # noqa: E402
 from mbeta.bruit import (  # noqa: E402
-    DEFAUTS_BRUIT, RAISON_BRUIT, couper_traine, energies_db, fin_de_parole, passages_bruyants, reglages_bruit, seuil_bruit,
+    DEFAUTS_BRUIT, RAISON_BRUIT, couper_traine, dernier_mot_retrouve, energies_db, fin_de_parole, fin_de_parole_sure, passages_bruyants,
+    reglages_bruit, seuil_bruit,
 )
 from mbeta.budget import ecrire_progres, lire_a_refaire, lire_progres  # noqa: E402
 from mbeta.ecoute import RAISON, reglages_ecoute  # noqa: E402
@@ -35,14 +36,16 @@ def silence(s, dbfs=-70.0):
     return _niveau(_rng.standard_normal(int(s * SR)), dbfs)
 
 
-def parole(s, debut=0.0):
-    """Des syllabes (0,25 s) de voix : harmoniques de 140 Hz, enveloppe en cloche. Renvoie (son, bornes des mots)."""
+def parole(s, debut=0.0, fin="mot"):
+    """Des syllabes (0,25 s) de voix : harmoniques de 140 Hz, enveloppe en cloche. Renvoie (son, mots entendus) :
+    (début, fin, mot) ; le dernier mot entendu est `fin`."""
     t = np.arange(int(s * SR)) / SR
     voix = sum(np.sin(2 * np.pi * 140 * k * t) / k for k in range(1, 8))
     env = np.clip(np.sin(np.pi * (t % 0.25) / 0.25), 0, 1) ** 0.6
     son = _niveau(voix * env, -18) + silence(s)
     # Un « mot » toutes les deux syllabes ; l'écoute donne des bornes un peu larges.
-    bornes = [(debut + a, debut + min(s, a + 0.5)) for a in np.arange(0, s, 0.5)]
+    bornes = [(debut + a, debut + min(s, a + 0.5), "mot") for a in np.arange(0, s, 0.5)]
+    bornes[-1] = (*bornes[-1][:2], fin)
     return son, bornes
 
 
@@ -64,7 +67,7 @@ def assembler(*bouts):
     for b in bouts:
         son, mots = b if isinstance(b, tuple) else (b, [])
         sons.append(son)
-        bornes += [(t + d, t + f) for d, f in mots]
+        bornes += [(t + m[0], t + m[1], *m[2:]) for m in mots]
         t += len(son) / SR
     return np.concatenate(sons).astype(np.float32), bornes
 
@@ -177,8 +180,8 @@ def _synth(sons, reponses):
 
 
 def test_synthese_bruit_au_milieu_repris_avec_une_nouvelle_graine():
-    bruite, b1 = assembler(parole(1.5), ronflement(1.0), parole(1.5))
-    propre, b2 = assembler(parole(3.5))
+    bruite, b1 = assembler(parole(1.5), ronflement(1.0), parole(1.5, fin="commencer"))
+    propre, b2 = assembler(parole(3.5, fin="commencer"))
     s, appels = _synth([bruite, propre], [(TEXTE, b1), (TEXTE, b2)])
     son, repris, douteux = s._morceau(TEXTE, 2026)
     assert appels == [2026, 2027] and repris and not douteux
@@ -186,15 +189,15 @@ def test_synthese_bruit_au_milieu_repris_avec_une_nouvelle_graine():
 
 
 def test_synthese_toujours_bruite_reste_douteux_raison_bruit():
-    bruite, b1 = assembler(parole(1.5), souffle(1.0), parole(1.5))
+    bruite, b1 = assembler(parole(1.5), souffle(1.0), parole(1.5, fin="commencer"))
     s, appels = _synth([bruite], [(TEXTE, b1)])
     res = s.generer(TEXTE)
     assert res.douteux and RAISON_BRUIT in res.raisons and RAISON not in res.raisons
     assert len(appels) >= 3  # graine, nouvelles graines (puis découpage aux virgules s'il y en a)
 
 
-def test_synthese_traine_coupee_avant_le_silence_de_fin():
-    son, bornes = assembler(parole(2.0), ronflement(1.5))
+def test_synthese_dernier_mot_reconnu_puis_ronflement_coupe_et_plus_douteux():
+    son, bornes = assembler(parole(2.0, fin="commencer."), ronflement(1.5))
     s, _ = _synth([son], [(TEXTE, bornes)])
     sortie, repris, douteux = s._morceau(TEXTE, 1)
     silence_fin = int(SR * int(s.reglages["reprise"]["silence_fin_ms"]) / 1000)
@@ -204,7 +207,7 @@ def test_synthese_traine_coupee_avant_le_silence_de_fin():
 
 
 def test_synthese_pause_silencieuse_pas_douteuse():
-    son, bornes = assembler(parole(1.5), silence(1.2), parole(1.5))
+    son, bornes = assembler(parole(1.5), silence(1.2), parole(1.5, fin="commencer"))
     s, appels = _synth([son], [(TEXTE, bornes)])
     _, repris, douteux = s._morceau(TEXTE, 1)
     assert appels == [1] and not repris and not douteux
@@ -226,14 +229,26 @@ def test_controle_applique_aussi_la_detection_du_bruit(monkeypatch):
     monkeypatch.setenv("ROBOTS_DEPOT", "public")
     el = lambda i, txt: Element("phrase", i, "l2", "v2", "publie", txt, txt, "e" + i, f"a/{i}.mp3", (1, 1))  # noqa: E731
     t1, t2 = "Le commentaire de texte explique un passage.", "Lisez le sujet plusieurs fois."
-    bruite, b1 = assembler(parole(2.0), souffle(1.0))
-    propre, b2 = assembler(parole(1.5), silence(1.0), parole(1.0))
+    bruite, b1 = assembler(parole(2.0, fin="passage"), souffle(1.0))
+    propre, b2 = assembler(parole(1.5), silence(1.0), parole(1.0, fin="fois"))
     ecoute = EcouteFichiers({"a/p1.mp3": (t1, bruite, b1), "a/p2.mp3": (t2, propre, b2)})
     douteux = controler(None, [el("p1", t1), el("p2", t2)], ecoute, charger_reglages(), lambda cle: cle)
     assert [(d[0].id, d.raisons) for d in douteux] == [("p1", (RAISON_BRUIT,))]
     assert isinstance(douteux[0], Douteux) and len(douteux[0]) == 3  # (élément, taux, entendu), comme avant
     ligne = ligne_controle(douteux[0])
-    assert "bruit de 0," in ligne and "commentaire" not in ligne and "`p1`" in ligne  # aucun texte de leçon (public)
+    assert "bruit en fin de son de 0," in ligne and "commentaire" not in ligne and "`p1`" in ligne  # aucun texte de leçon (public)
+    assert douteux[0].bruits[0].en_fin
+
+
+def test_controle_meme_regle_dernier_mot_non_retrouve_jamais_en_fin_de_son(monkeypatch):
+    monkeypatch.setenv("ROBOTS_DEPOT", "public")
+    t1 = "Le commentaire de texte explique un passage."
+    # L'écoute a entendu « page » au lieu de « passage » : rien n'est dit « en fin de son », le son est jugé tel quel.
+    bruite, b1 = assembler(parole(2.0, fin="page"), souffle(1.0))
+    el = Element("phrase", "p1", "l2", "v2", "publie", t1, t1, "ep1", "a/p1.mp3", (1, 1))
+    douteux = controler(None, [el], EcouteFichiers({"a/p1.mp3": (t1, bruite, b1)}), charger_reglages(), lambda cle: cle)
+    assert [d.raisons for d in douteux] == [(RAISON_BRUIT,)] and not douteux[0].bruits[0].en_fin
+    assert "bruit de 0," in ligne_controle(douteux[0])
 
 
 def test_reparation_garde_les_douteux_pas_encore_refaits(tmp_path):
@@ -246,3 +261,39 @@ def test_reparation_garde_les_douteux_pas_encore_refaits(tmp_path):
     assert lire_progres(f) == set() and lire_a_refaire(f) == {"p2"}
     ecrire_progres(set(), f, a_refaire=set())
     assert lire_a_refaire(f) == set() and json.loads(f.read_text(encoding="utf-8")) == {"faits": []}
+
+
+# ---------------------------------------------------------------- Retouche : on ne coupe que si le dernier mot est retrouvé
+
+def test_dernier_mot_du_texte_non_reconnu_aucune_coupe():
+    # Le texte finit par « commencer » ; l'écoute a fini sur « écrire » : la fin n'est pas sûre.
+    son, bornes = assembler(parole(2.0, fin="écrire"), ronflement(1.5))
+    assert not dernier_mot_retrouve(TEXTE, bornes) and fin_de_parole_sure(TEXTE, bornes) is None
+    assert len(couper_traine(son, SR, fin_de_parole_sure(TEXTE, bornes), RB)) == len(son)
+    s, _ = _synth([son], [(TEXTE, bornes)])
+    sortie, _, douteux = s._morceau(TEXTE, 1)
+    silence_fin = int(SR * int(s.reglages["reprise"]["silence_fin_ms"]) / 1000)
+    assert len(sortie) == len(son) + silence_fin  # rien n'est coupé
+    # La détection du bruit juge le son tel quel : le ronflement de la fin le rend douteux (il sera repris).
+    assert douteux and RAISON_BRUIT in s.derniere_evaluation.raisons
+    # Aucun mot reconnu, ou seulement de la ponctuation : pas sûr non plus.
+    assert fin_de_parole_sure(TEXTE, []) is None and fin_de_parole_sure(TEXTE, [(0.0, 1.0, " … ")]) is None
+
+
+def test_dernier_mot_retrouve_malgre_majuscules_accents_ponctuation():
+    assert dernier_mot_retrouve("Il faut d’abord lire le sujet.", [(0.0, 0.4, " Il"), (2.0, 2.4, " SUJET !")])
+    assert dernier_mot_retrouve("Une phrase qui finit par élève.", [(1.0, 1.3, "eleve"), (1.3, 1.35, ".")])  # ponctuation sautée
+    assert not dernier_mot_retrouve("Il faut d’abord lire le sujet.", [(2.0, 2.4, " sujets")])
+
+
+def test_texte_qui_finit_par_un_nombre_reconnu_en_chiffres_la_coupe_a_lieu():
+    texte = "La Seconde Guerre mondiale se termine en 1945."
+    son, bornes = assembler(parole(2.5, fin=" 1945."), ronflement(1.5))
+    assert dernier_mot_retrouve(texte, bornes) and fin_de_parole_sure(texte, bornes) == pytest.approx(2.5)
+    # Texte déjà normalisé en lettres (texte lu), entendu en chiffres : même règle.
+    assert dernier_mot_retrouve("La guerre se termine en mille neuf cent quarante-cinq.", bornes)
+    assert not dernier_mot_retrouve(texte, [(2.0, 2.5, " 1944")])
+    s, _ = _synth([son], [(texte, bornes)])
+    sortie, repris, douteux = s._morceau(texte, 1)
+    silence_fin = int(SR * int(s.reglages["reprise"]["silence_fin_ms"]) / 1000)
+    assert len(sortie) == int(round(2.7 * SR)) + silence_fin and not douteux and not repris

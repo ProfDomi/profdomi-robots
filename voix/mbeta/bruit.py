@@ -47,7 +47,8 @@ def reglages_bruit(reglages: dict[str, Any]) -> dict[str, Any]:
     return r
 
 
-Mot = tuple[float, float]  # (début, fin) en secondes
+# (début, fin) en secondes, et le mot entendu (troisième élément, facultatif).
+Mot = tuple  # (float, float) | (float, float, str)
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,7 @@ class Passage:
     debut: float
     fin: float
     niveau_db: float  # énergie moyenne du passage (dBFS)
+    en_fin: bool = False  # après le dernier mot du texte (retrouvé par l'écoute) : bruit en fin de son
 
     @property
     def duree(self) -> float:
@@ -63,7 +65,8 @@ class Passage:
     def texte(self) -> str:
         """« bruit de 1,2 s à 3,4 s (−28 dB) » : des nombres seulement (journal public)."""
         f = lambda x: f"{x:.1f}".replace(".", ",")  # noqa: E731
-        return f"bruit de {f(self.duree)} s à {f(self.debut)} s ({self.niveau_db:.0f} dB)".replace("-", "−")
+        ou = " en fin de son" if self.en_fin else ""
+        return f"bruit{ou} de {f(self.duree)} s à {f(self.debut)} s ({self.niveau_db:.0f} dB)".replace("-", "−")
 
 
 def energies_db(son: Any, sr: int, fenetre_ms: int = 20):
@@ -93,17 +96,42 @@ def seuil_bruit(db: Any, r: dict[str, Any]) -> float:
 
 def fin_de_parole(mots: Iterable[Mot]) -> float | None:
     """La fin du dernier mot reconnu (secondes), ou None si l'écoute n'a reconnu aucun mot."""
-    fins = [float(f) for _d, f in mots]
+    fins = [float(m[1]) for m in mots]
     return max(fins) if fins else None
 
 
-def passages_bruyants(son: Any, sr: int, mots: Iterable[Mot], r: dict[str, Any]) -> list[Passage]:
+def dernier_mot_retrouve(texte: str, mots: Iterable[Mot], langue: str = "fr") -> bool:
+    """Le dernier mot reconnu est-il le dernier mot du texte ? Comparaison après la normalisation de l'écoute
+    (`ecoute.mots` : minuscules, sans accents ni ponctuation, nombres en lettres des deux côtés : « 1945 » entendu
+    en chiffres correspond à « mille neuf cent quarante-cinq »)."""
+    from .ecoute import mots as normaliser
+
+    attendu = normaliser(texte or "", langue)
+    if not attendu:
+        return False
+    for m in sorted(mots, key=lambda m: float(m[1]), reverse=True):  # du dernier mot entendu vers le début
+        entendu = normaliser(str(m[2]) if len(m) > 2 else "", langue)
+        if entendu:  # un « mot » fait seulement de ponctuation est sauté
+            return entendu[-1] == attendu[-1]
+    return False
+
+
+def fin_de_parole_sure(texte: str, mots: Iterable[Mot], langue: str = "fr") -> float | None:
+    """Ordre n° 90 (retouche) : la fin du dernier mot, seulement si c'est bien le dernier mot du texte ; sinon None
+    (rien n'est coupé, et le bruit est jugé sur le son tel quel)."""
+    mots = list(mots)
+    return fin_de_parole(mots) if dernier_mot_retrouve(texte, mots, langue) else None
+
+
+def passages_bruyants(son: Any, sr: int, mots: Iterable[Mot], r: dict[str, Any], fin_sure: float | None = None) -> list[Passage]:
     """Les passages de plus de `bruit_duree_min_s` sans mot reconnu mais au-dessus du seuil d'énergie.
 
-    Sans aucun mot reconnu, on ne juge pas (l'écoute a échoué : le taux d'erreur s'en charge)."""
+    Sans aucun mot reconnu, on ne juge pas (l'écoute a échoué : le taux d'erreur s'en charge).
+    `fin_sure` (fin_de_parole_sure) : un passage qui commence après elle est marqué « en fin de son » ;
+    sans elle (dernier mot du texte non retrouvé), aucun passage n'est placé en fin de son."""
     import numpy as np
 
-    mots = [(float(d), float(f)) for d, f in mots]
+    mots = [(float(m[0]), float(m[1])) for m in mots]
     if not mots or not r.get("bruit_actif", True):
         return []
     fen = int(r["bruit_fenetre_ms"])
@@ -131,7 +159,7 @@ def passages_bruyants(son: Any, sr: int, mots: Iterable[Mot], r: dict[str, Any])
         a, b = debut * pas, (prec + 1) * pas
         if b - a > float(r["bruit_duree_min_s"]):
             niveau = float(np.mean(db[debut : prec + 1][bruyant[debut : prec + 1]]))
-            passages.append(Passage(round(a, 3), round(b, 3), round(niveau, 1)))
+            passages.append(Passage(round(a, 3), round(b, 3), round(niveau, 1), fin_sure is not None and a >= fin_sure))
         if i is not None:
             debut = prec = i
     return passages

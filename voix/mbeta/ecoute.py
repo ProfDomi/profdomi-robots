@@ -171,8 +171,8 @@ class Ecouteur:
     def _texte(self, entree: Any, langue: str) -> str:
         return self._ecouter(entree, langue, False)[0]
 
-    def _ecouter(self, entree: Any, langue: str, avec_mots: bool) -> tuple[str, list[tuple[float, float]]]:
-        """Le texte entendu et, si demandé (ordre n° 90 : word_timestamps=True), le début et la fin de chaque mot."""
+    def _ecouter(self, entree: Any, langue: str, avec_mots: bool) -> tuple[str, list[tuple[float, float, str]]]:
+        """Le texte entendu et, si demandé (ordre n° 90 : word_timestamps=True), chaque mot : (début, fin, mot entendu)."""
         debut = time.monotonic()
         segments, _info = self.modele.transcribe(entree, language=langue, beam_size=1, vad_filter=False, condition_on_previous_text=False, word_timestamps=avec_mots)
         textes, bornes = [], []
@@ -180,7 +180,7 @@ class Ecouteur:
             textes.append(s.text.strip())
             for w in (getattr(s, "words", None) or []) if avec_mots else []:
                 if w.start is not None and w.end is not None:
-                    bornes.append((float(w.start), float(w.end)))
+                    bornes.append((float(w.start), float(w.end), str(getattr(w, "word", "") or "")))
         self.temps_s += time.monotonic() - debut
         self.nombre += 1
         return " ".join(textes).strip(), bornes
@@ -195,7 +195,7 @@ class Ecouteur:
             x = np.interp(np.linspace(0, len(x) - 1, n), np.arange(len(x)), x).astype(np.float32)
         return x
 
-    def transcrire_mots(self, son: Any, sr: int, langue: str = "fr") -> tuple[str, list[tuple[float, float]]]:
+    def transcrire_mots(self, son: Any, sr: int, langue: str = "fr") -> tuple[str, list[tuple[float, float, str]]]:
         """Ordre n° 90 : le texte entendu et les bornes des mots (secondes, mêmes temps que le son donné)."""
         return self._ecouter(self._en_16k(son, sr), langue, True)
 

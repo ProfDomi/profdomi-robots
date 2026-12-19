@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from mbeta.rapport import Bilan, duree_lisible, icone_absent, noter_sons, publier, sortie_github  # noqa: E402
 from mbeta.budget import MSG_BUDGET, MSG_CONTROLE, duree_passage, ecrire_progres, lire_a_refaire, lire_budget, lire_progres  # noqa: E402
-from mbeta.bruit import RAISON_BRUIT, passages_bruyants, reglages_bruit  # noqa: E402
+from mbeta.bruit import RAISON_BRUIT, fin_de_parole_sure, passages_bruyants, reglages_bruit  # noqa: E402
 from mbeta.selection import (  # noqa: E402
     ANCIENNES_TABLES,
     BUCKET_REFERENCE,
@@ -725,7 +725,10 @@ def controler(sb: Supabase, elements: list[Element], ecouteur, reglages, telecha
         else:
             entendu, bornes, son, sr = ecouteur.transcrire_fichier(str(chemin), el.langue), [], None, 0
         j = juger(el.texte_normalise, entendu, re_, el.langue)
-        bruits = passages_bruyants(son, sr, bornes, rb) if son is not None else []
+        # Même règle que la coupe de la traîne : un passage n'est placé « en fin de son » que si le dernier mot entendu
+        # est le dernier mot du texte ; sinon, le son est jugé tel quel (aucun passage n'est dit « en fin de son »).
+        fin_sure = fin_de_parole_sure(el.texte_normalise, bornes, el.langue)
+        bruits = passages_bruyants(son, sr, bornes, rb, fin_sure) if son is not None else []
         raisons = ((RAISON,) if j.douteux else ()) + ((RAISON_BRUIT,) if bruits else ())
         if raisons:
             douteux.append(Douteux(el, j.taux, entendu, raisons, tuple(bruits)))
