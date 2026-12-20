@@ -193,11 +193,15 @@ class Synthetiseur:
         return Resultat(son=son, repris=repris, douteux=douteux, raisons=tuple(raisons), taux=taux, entendu=" ".join(entendus),
                         coupes=self.coupes, morceaux=len(morceaux), essais=self.essais_faits)
 
-    def generer_morceaux(self, morceaux) -> Resultat:
+    def generer_morceaux(self, morceaux, pauses=None) -> Resultat:
         """Ordre n° 49 : chaque morceau de langue est fabriqué dans sa langue (même voix), puis assemblé en un seul son,
-        avec une courte pause (`pause_langues_ms`, 120 ms) et des fondus très courts pour éviter les clics."""
+        avec une courte pause (`pause_langues_ms`, 120 ms) et des fondus très courts pour éviter les clics.
+        Ordre n° 98 : `pauses` (ms), la pause avant chaque morceau (texte d'étude : 0,6 s entre deux paragraphes)."""
         import numpy as np
 
+        if pauses is not None:
+            paires = [(m, int(p)) for m, p in zip(morceaux, pauses) if m[0]]
+            morceaux, pauses = [m for m, _ in paires], [p for _, p in paires]
         morceaux = [(t, l) for t, l in morceaux if t]
         if len(morceaux) == 1:
             return self.generer(morceaux[0][0], morceaux[0][1])
@@ -215,7 +219,7 @@ class Synthetiseur:
             if res.entendu:
                 entendus.append(res.entendu)
             if i:
-                sons.append(pause)
+                sons.append(pause if pauses is None else np.zeros(int(self.sr * pauses[i] / 1000), dtype=np.float32))
             sons.append(fondu(res.son, self.sr))
         return Resultat(son=np.concatenate(sons) if sons else np.zeros(0, dtype=np.float32), repris=repris, douteux=douteux, raisons=tuple(raisons), taux=taux,
                         entendu=" ".join(entendus), coupes=coupes, morceaux=nb, essais=essais)

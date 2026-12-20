@@ -48,13 +48,14 @@ def duree_audio(chemin: Path, outil: str | None = None) -> float:
     return int(h) * 3600 + int(m) * 60 + float(s)
 
 
-def segment(image: Path, son: Path | None, duree: float, sortie: Path, outil: str | None = None) -> int:
+def segment(image: Path, son: Path | None, duree: float, sortie: Path, outil: str | None = None, debut: float = 0.0) -> int:
     """Un morceau vidéo : l'image fixe pendant `duree` (arrondie à la seconde au-dessus), avec son ou silence.
+    Ordre n° 98 : `debut` (secondes), la partie du son qui commence là (une page d'un texte d'étude lu).
     Renvoie la durée en secondes (entière : les morceaux s'enchaînent sans décalage)."""
     d = max(1, math.ceil(duree - 1e-6))
     cmd = [outil or ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-loop", "1", "-framerate", "1", "-t", str(d), "-i", str(image)]
     if son is not None:
-        cmd += ["-i", str(son), "-af", "apad"]
+        cmd += (["-ss", f"{debut:.3f}"] if debut > 0 else []) + ["-i", str(son), "-af", "apad"]
     else:
         cmd += ["-f", "lavfi", "-t", str(d), "-i", "anullsrc=r=24000:cl=mono"]
     cmd += ["-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-crf", str(CRF),

@@ -1,7 +1,7 @@
 """Ordre de la classe, porté de la classe du site (classroomSequence) — ordre n° 41.
 
 Titre → objectifs → situation → consigne → pause « consigne » → pour chaque partie (ordre du plan) :
-titre de la partie → phrases → exemples → sous-parties → exercices placés après elle (énoncé puis pause)
+titre de la partie → phrases (avec images et textes d'étude à leur place) → exemples → sous-parties → exercices placés après elle (énoncé puis pause)
 → exercices de fin de leçon → fin. Le fichier `video/tests/sequence_exemple.json` est vérifié par
 Vitest (site) ET par pytest (ici) : les deux ordres sont identiques.
 """
@@ -21,7 +21,7 @@ ECOUTE_BIEN = "Écoute bien (exercice à l’écoute)"  # la police Kalam n’a 
 
 @dataclass
 class Etape:
-    kind: str  # sheet, pause, section, sentence, example, exercise, end ; ordre n° 53 : figure ; n° 54 : trace
+    kind: str  # sheet, pause, section, sentence, example, exercise, end ; ordre n° 53 : figure ; n° 54 : trace ; n° 98 : texte
     id: str
     text: str = ""
     key: str | None = None
@@ -112,6 +112,20 @@ def _figure(f: dict[str, Any], sid: str) -> list[Etape]:
     return [Etape("figure", f["id"], texte_figure(f), _pret(f), section_id=sid, meta={"image_key": f.get("image_key"), "caption": f.get("caption"), "source": f.get("source")})]
 
 
+# Ordre n° 98 : ce que dit le professeur avant un texte d'étude (même texte que le site : READ_INTRO).
+LISEZ = "Lisez attentivement le texte."
+
+
+def _texte(t: dict[str, Any], sid: str) -> list[Etape]:
+    """Ordre n° 98 : un texte d'étude, une étape (comme le site) ; son son seulement si la lecture est demandée."""
+    cle = _pret(t) if t.get("read_aloud") is True else None
+    return [Etape("texte", t["id"], LISEZ, cle, section_id=sid, meta={"texte": t})]
+
+
+def _place(x: dict[str, Any], sid: str) -> list[Etape]:
+    return _texte(x, sid) if x.get("_texte") else _figure(x, sid)
+
+
 def sequence(entree: dict[str, Any]) -> list[Etape]:
     """L'ordre complet de lecture de la classe."""
     etapes: list[Etape] = []
@@ -154,15 +168,17 @@ def sequence(entree: dict[str, Any]) -> list[Etape]:
         etapes.append(Etape("section", s["id"], titre_partie(s), _pret(s), section_id=s["id"]))
         phrases = sorted((y for y in entree.get("sentences") or [] if y.get("section_id") == s["id"]), key=_ordre)
         # Ordre n° 53 : une image se place après la dernière phrase de rang inférieur ou égal au sien.
-        figures = sorted((y for y in entree.get("figures") or [] if y.get("section_id") == s["id"]), key=_ordre)
+        # Ordre n° 98 : un texte d'étude se place comme une image (même échelle de rang, comme interleaveParts du site).
+        textes = [{**y, "_texte": True} for y in entree.get("texts") or [] if y.get("section_id") == s["id"]]
+        figures = sorted([y for y in entree.get("figures") or [] if y.get("section_id") == s["id"]] + textes, key=_ordre)
         k = 0
         for x in phrases:
             while k < len(figures) and int(figures[k].get("sort_order") or 0) < int(x.get("sort_order") or 0):
-                etapes.extend(_figure(figures[k], s["id"]))
+                etapes.extend(_place(figures[k], s["id"]))
                 k += 1
             etapes.append(Etape("sentence", x["id"], sans_mise_en_forme(x.get("text") or ""), _pret(x), section_id=s["id"], essential=bool(x.get("is_essential"))))
         for f in figures[k:]:
-            etapes.extend(_figure(f, s["id"]))
+            etapes.extend(_place(f, s["id"]))
         for x in sorted((y for y in entree.get("examples") or [] if y.get("section_id") == s["id"]), key=_ordre):
             etapes.append(Etape("example", x["id"], f"Exemple : {sans_mise_en_forme(x.get('text') or '')}", _pret(x), section_id=s["id"]))
         for c in n["children"]:

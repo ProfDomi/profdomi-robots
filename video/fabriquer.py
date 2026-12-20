@@ -158,6 +158,7 @@ def charger(base: Base, version_id: str) -> dict[str, Any]:
         "examples": base.lire_parmi("lesson_examples", f"id,section_id,sort_order,text,{son}", "section_id", ids),
         "exercises": _exercices(base, version_id, son),
         "figures": _figures(base, ids, son),
+        "texts": _textes(base, ids, son),
         "clips": base.lire("lesson_version_clips", f"part,{son}", {"version_id": f"eq.{version_id}"}),
         "matiere": matiere, "classe": classe,
         "professeur": prof.get("name") or "Le professeur", "portrait": prof.get("portrait_key"),
@@ -195,6 +196,11 @@ def fabriquer(base: Base, job: dict[str, Any], dossier: Path, outil: str | None 
         for i, e in enumerate(etapes):
             img_path, seg = dossier / f"{i:04d}.png", dossier / f"{i:04d}.mp4"
             son_path: Path | None = None
+            if e.kind == "texte":  # ordre n° 98 : « Lisez attentivement le texte. », puis les pages du texte
+                for seg_t, d in _segments_texte(base, e, i, dossier, haut, prof, outil):
+                    duree += d
+                    morceaux.append(montage.Morceau(seg_t, seg_t.stat().st_size, False))
+                continue
             if e.kind == "pause":
                 texte, longueur = (images.A_TOI if e.reason == "exercise" else "À toi : lis la consigne et réfléchis"), float(montage.PAUSE_S)
             elif e.kind == "end":
@@ -252,6 +258,39 @@ def fabriquer(base: Base, job: dict[str, Any], dossier: Path, outil: str | None 
         raise ErreurVideo(msg) from None
 
 
+def _segments_texte(base: Base, e: Etape, i: int, dossier: Path, haut: str, prof: Any, outil: str) -> list[tuple[Path, int]]:
+    """Ordre n° 98 : un texte d'étude. D'abord « Lisez attentivement le texte. » au tableau, puis le texte en pages
+    lisibles avec ses numéros de ligne ; avec la lecture du professeur, chaque page porte sa part du son (synchronisée),
+    sans lecture, environ 15 s par bloc de 10 lignes. Renvoie [(morceau vidéo, durée)]. Journaux : rien du texte."""
+    from video import images, montage, textes
+
+    t = e.meta.get("texte") or {}
+    son_path: Path | None = None
+    duree_son: float | None = None
+    if e.key:
+        try:
+            contenu = base.telecharger(BUCKET_SONS, e.key)
+        except Exception as err:
+            raise ErreurVideo(MSG_SON) from err
+        son_path = dossier / f"{i:04d}.son"
+        son_path.write_bytes(contenu)
+        duree_son = montage.duree_audio(son_path, outil)
+    out: list[tuple[Path, int]] = []
+    intro_img, intro = dossier / f"{i:04d}-0.png", dossier / f"{i:04d}-0.mp4"
+    intro_img.write_bytes(images.png(images.image(e.text, haut, prof)))
+    out.append((intro, montage.segment(intro_img, None, montage.MINI_S, intro, outil)))
+    intro_img.unlink(missing_ok=True)
+    pages = textes.pages_du_texte(t, duree_son)
+    for k, p in enumerate(pages, start=1):
+        img, seg = dossier / f"{i:04d}-{k}.png", dossier / f"{i:04d}-{k}.mp4"
+        img.write_bytes(images.png(textes.image_page(t, p, k, len(pages), haut, son_path is not None)))
+        out.append((seg, montage.segment(img, son_path, p.duree, seg, outil, debut=p.debut)))
+        img.unlink(missing_ok=True)
+    if son_path:
+        son_path.unlink(missing_ok=True)
+    return out
+
+
 def _image_etape(base: Base, e: Any, texte: str, haut: str, prof: Any) -> Any:
     """L'image d'une étape ; ordre n° 53 : une image de la leçon occupe l'écran (repli : sa description écrite)."""
     from video import images
@@ -277,6 +316,16 @@ def _figures(base: Base, ids: list[str], son: str) -> list[dict]:
         return []
     try:
         return base.lire_parmi("lesson_figures", f"id,section_id,sort_order,kind,spec,step_audio,image_key,width,height,caption,spoken_text,source,{son}", "section_id", ids)
+    except Exception:
+        return []
+
+
+def _textes(base: Base, ids: list[str], son: str) -> list[dict]:
+    """Ordre n° 98 (base n° 79) : les textes d'étude des parties ; table absente : aucun."""
+    if not ids:
+        return []
+    try:
+        return base.lire_parmi("lesson_texts", f"id,section_id,sort_order,title,author,work,text_date,text,lang,read_aloud,line_numbers,{son}", "section_id", ids)
     except Exception:
         return []
 

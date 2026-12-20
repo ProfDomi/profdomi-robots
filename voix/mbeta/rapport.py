@@ -73,7 +73,7 @@ class Bilan:
         lignes.append(f"- Sons réutilisés sans calcul : **{self.reutilises}**")
         lignes.append(f"- Fins de phrases reprises : **{self.reprises}**")
         if self.par_genre:
-            noms = {"mbeta": "phrases des professeurs", "fiche": "fiche", "partie": "titres de parties", "phrase": "phrases", "exemple": "exemples", "exercice": "exercices", "figure": "images", "etape": "étapes de tracés"}
+            noms = {"mbeta": "phrases des professeurs", "fiche": "fiche", "partie": "titres de parties", "phrase": "phrases", "exemple": "exemples", "exercice": "exercices", "figure": "images", "etape": "étapes de tracés", "texte": "textes d’étude"}
             detail = ", ".join(f"{noms.get(g, g)} {self.par_genre.get(g, 0)}" for g in noms)
             lignes.append(f"- Sons prêts par type : {detail}")
         lignes.append(f"- En erreur : **{len(self.erreurs)}**")

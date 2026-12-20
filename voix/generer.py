@@ -55,6 +55,7 @@ from mbeta.selection import (  # noqa: E402
     elements_fiche,
     elements_mbeta,
     elements_parties,
+    elements_textes,
     au_nom_de,
     fiche_de_version,
     matieres_des_lecons,
@@ -77,10 +78,11 @@ from mbeta.signalements import ids_signales, marquer_refaits, refaits_a_marquer 
 from mbeta.supabase import ErreurSupabase, Supabase  # noqa: E402
 from mbeta.texte import charger_regles, charger_reglages, normaliser, parole_prevue_s  # noqa: E402
 from mbeta.textes_lus import textes_fiche  # noqa: E402
+from mbeta.textes_etude import COLONNES as COLONNES_TEXTES, SANS_EXTRAIT, TABLE as TABLE_TEXTES, preparer_texte  # noqa: E402
 
 DOSSIER = Path(__file__).resolve().parent
 # Tables qui peuvent manquer si la mise à jour de la base correspondante n'est pas encore faite.
-TABLES_OPTIONNELLES = ("mbeta_phrases", "lesson_figures")  # ordre n° 53 : lesson_figures (base n° 43)
+TABLES_OPTIONNELLES = ("mbeta_phrases", "lesson_figures", "lesson_texts")  # n° 53 : lesson_figures (base n° 43) ; n° 98 : lesson_texts (base n° 79)
 # Statut et fiche de chaque version (mise à jour n° 6 : la fiche est rangée dans la version).
 COLONNES_VERSION = "id,lesson_id,status,title,objectives,learning_situation,situation_instruction"
 MSG_SECRETS = (
@@ -150,12 +152,14 @@ def elements_lecons(sb: Supabase, versions: list[dict], regles, reglages, forcer
     phrases = sb.lire_parmi(TABLES["phrase"], colonnes, "section_id", ids) if ids else []
     exemples = sb.lire_parmi(TABLES["exemple"], colonnes, "section_id", ids) if ids else []
     figures = lire_figures(sb, ids)
+    textes = lire_textes(sb, ids)
     return (
         elements_fiche(versions, lecons, clips, regles, reglages, forcer)
         + elements_parties(versions, sections, regles, reglages, forcer, langue)
         + elements_a_generer(versions, sections, phrases, exemples, regles, reglages, forcer, langue, figures)
         + elements_etapes(versions, sections, figures, regles, reglages, forcer, langue)
         + elements_exercices(versions, exercices, regles, reglages, forcer, langue)
+        + elements_textes(versions, sections, textes, regles, reglages, forcer, langue)
     )
 
 
@@ -170,6 +174,16 @@ def lire_figures(sb: Supabase, ids_sections: list[str]) -> list[dict]:
     try:
         return sb.lire_parmi(TABLES["figure"], COLONNES_FIGURES, "section_id", ids_sections)
     except Exception:  # noqa: BLE001  (base pas encore à jour : on continue sans les images)
+        return []
+
+
+def lire_textes(sb: Supabase, ids_sections: list[str]) -> list[dict]:
+    """Ordre n° 98 (base n° 79) : les textes d'étude des parties (table lesson_texts). Table absente : aucun texte."""
+    if not ids_sections:
+        return []
+    try:
+        return sb.lire_parmi(TABLE_TEXTES, COLONNES_TEXTES, "section_id", ids_sections)
+    except Exception:  # noqa: BLE001  (base pas encore à jour : on continue sans les textes)
         return []
 
 
@@ -305,6 +319,9 @@ def texte_actuel(sb: Supabase, el: Element, ligne: dict, regles) -> str:
             return ""
         fiche = fiche_de_version(versions[0], lecons[0].get("number") if lecons else None)
         return normaliser(textes_fiche(fiche).get(str(el.partie_fiche), ""), regles)
+    if el.genre == "texte":  # ordre n° 98 : paragraphes, sans numéros de ligne
+        prep_t = preparer_texte(ligne, el.langue, regles, {})
+        return prep_t[0] if prep_t else ""
     prep = preparer(texte_lu(el.genre, ligne, el.langue), el.langue, regles, {})
     return prep[0] if prep else ""
 
@@ -445,7 +462,7 @@ def verifier(simulation: bool, forcer: frozenset[str] = frozenset()) -> int:
     if simulation:
         texte += ["", "| Statut | Professeur | Type | Texte |", "|---|---|---|---|"]
         for e in elements[:100]:
-            extrait = apercu(e.texte_normalise, 80).replace("|", "/")
+            extrait = SANS_EXTRAIT if e.genre == "texte" else apercu(e.texte_normalise, 80).replace("|", "/")
             texte.append(f"| {e.statut} | {e.nom_professeur} | {e.genre} | {extrait} |")
         if len(elements) > 100:
             texte.append(f"| … | | | et {len(elements) - 100} autres |")
@@ -457,6 +474,8 @@ def verifier(simulation: bool, forcer: frozenset[str] = frozenset()) -> int:
 def ligne_douteuse(el: Element, raisons, entendu: str = "") -> str:
     """Une ligne de la section « douteux » : identifiant, raison, texte et ce que l'écoute a entendu (60 caractères au plus)."""
     raison = " ; ".join(raisons) if raisons else "fin de phrase peut-être coupée"
+    if el.genre == "texte":  # ordre n° 98 : aucun texte d'étude dans les journaux (dépôt public)
+        return f"{el.genre} `{el.id}` ({el.statut}) — {raison} : {SANS_EXTRAIT}"
     ligne = f"{el.genre} `{el.id}` ({el.statut}) — {raison} : « {apercu(el.texte_normalise)} »"
     return ligne + (f" — entendu : « {apercu(entendu)} »" if entendu else "")
 
@@ -467,7 +486,8 @@ def traiter(sb: Supabase, synth, el: Element, regles, reglages, dossier: Path, b
 
     debut = time.monotonic()
     ecoute_avant = getattr(getattr(synth, "ecouteur", None), "temps_s", 0.0)
-    res = synth.generer_morceaux(el.morceaux_lus)
+    # Ordre n° 98 : un texte d'étude, paragraphe par paragraphe (0,6 s de pause entre deux paragraphes).
+    res = synth.generer_morceaux(el.morceaux_lus, el.pauses) if el.pauses else synth.generer_morceaux(el.morceaux_lus)
     bilan.calcul_s += time.monotonic() - debut
     if getattr(synth, "ecouteur", None) is not None:
         bilan.ecoute_s += synth.ecouteur.temps_s - ecoute_avant
