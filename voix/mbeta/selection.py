@@ -11,6 +11,7 @@ from typing import Any, Iterable
 from .rapport import MSG_VOIX_SECOURS
 from .langues import langue_valide, morceaux_de_langue, texte_d_empreinte
 from .texte import empreinte, normaliser
+from .textes_etude import a_lire, langue_du_texte, preparer_texte
 from .textes_lus import texte_exercice, texte_figure, texte_partie, texte_phrase, textes_fiche
 
 BUCKET_SONS = "lecons-audio"
@@ -38,6 +39,8 @@ TABLES = {
     "etape": "lesson_figures",
     # Ordre n° 92 (base n° 76) : une scène de vidéo publicitaire lue par M. Beta (voice = 'mbeta').
     "promo": "promo_scenes",
+    # Ordre n° 98 (base n° 79) : un texte d'étude lu par le professeur (read_aloud), paragraphe par paragraphe.
+    "texte": "lesson_texts",
 }
 # Tables à part : jamais dans l'index de réutilisation des sons de leçons (autre seau de stockage).
 TABLES_A_PART = ("promo_scenes",)
@@ -46,7 +49,7 @@ DOSSIER_PHRASES = "phrases"
 # Ancienne table des sons de fiche (mise à jour n° 5) : lue seulement, pour réutiliser ses sons sans calcul.
 ANCIENNES_TABLES = ("lesson_audio_clips",)
 # Libellés du compte rendu
-NOMS_GENRES = {"mbeta": "phrases des professeurs", "fiche": "fiche", "partie": "titres de parties", "phrase": "phrases", "exemple": "exemples", "exercice": "exercices", "figure": "images", "etape": "étapes de tracés", "promo": "scènes publicitaires"}
+NOMS_GENRES = {"mbeta": "phrases des professeurs", "fiche": "fiche", "partie": "titres de parties", "phrase": "phrases", "exemple": "exemples", "exercice": "exercices", "figure": "images", "etape": "étapes de tracés", "promo": "scènes publicitaires", "texte": "textes d’étude"}
 
 
 @dataclass(frozen=True)
@@ -72,6 +75,8 @@ class Element:
     morceaux: tuple[tuple[str, str], ...] = ()
     # Ordre n° 54 : rang de l'étape d'un tracé (genre « etape » ; `id` est celui de la figure).
     etape: int | None = None
+    # Ordre n° 98 : pause (ms) avant chaque morceau d'un texte d'étude (0,6 s entre deux paragraphes) ; vide : comme avant.
+    pauses: tuple[int, ...] = ()
 
     @property
     def morceaux_lus(self) -> tuple[tuple[str, str], ...]:
@@ -200,6 +205,42 @@ def elements_a_generer(
             )
     resultat.sort(key=lambda e: (PRIORITE[e.statut], e.lesson_id, e.version_id, e.ordre, e.genre, e.id))
     return resultat
+
+
+def elements_textes(
+    versions: Iterable[dict[str, Any]],
+    sections: Iterable[dict[str, Any]],
+    textes: Iterable[dict[str, Any]],
+    regles: list[dict[str, Any]],
+    reglages: dict[str, Any],
+    forcer: frozenset[str] = frozenset(),
+    langue: str = "fr",
+) -> list[Element]:
+    """Ordre n° 98 (base n° 79) : les textes d'étude à lire (read_aloud), dans leur langue (sinon celle de la matière).
+
+    Un texte sans lecture demandée n'a pas de son (la classe et la vidéo laissent un temps de lecture)."""
+    par_version = {v["id"]: v for v in versions if v.get("status") in PRIORITE}
+    par_section = {s["id"]: s for s in sections if s.get("version_id") in par_version}
+    out: list[Element] = []
+    for ligne in a_lire(textes):
+        section = par_section.get(ligne.get("section_id"))
+        if not section:
+            continue
+        version = par_version[section["version_id"]]
+        lang = langue_du_texte(ligne, langue)
+        prep = preparer_texte(ligne, lang, regles, reglages)
+        if not prep:
+            continue
+        norm, attendu, morceaux, pauses = prep
+        ident = str(ligne["id"])
+        if ident not in forcer and not besoin_de_son(ligne.get("audio_key"), ligne.get("audio_text_hash"), attendu):
+            continue
+        out.append(Element(
+            genre="texte", id=ident, lesson_id=str(version["lesson_id"]), version_id=str(version["id"]), statut=str(version["status"]),
+            texte=str(ligne.get("text") or ""), texte_normalise=norm, empreinte=attendu, ancien_audio_key=ligne.get("audio_key") or None,
+            ordre=(int(section.get("sort_order") or 0), int(ligne.get("sort_order") or 0)), langue=lang, morceaux=morceaux, pauses=pauses,
+        ))
+    return out
 
 
 def est_trace(ligne: dict[str, Any]) -> bool:
