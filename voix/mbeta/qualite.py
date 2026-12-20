@@ -26,18 +26,25 @@ class Evaluation:
     entendu: str = ""  # ce que l'écoute a entendu
     fin_parole: float | None = None  # ordre n° 90 : fin du dernier mot reconnu (secondes), pour couper la traîne
     bruits: tuple[Any, ...] = ()  # ordre n° 90 : passages sans mot mais avec de l'énergie (mbeta.bruit.Passage)
+    mots: tuple[Any, ...] = ()  # ordre n° 94 : bornes des mots reconnus (pour couper un bruit entre deux mots)
+
+    @property
+    def bruit_s(self) -> float:
+        """Ordre n° 94 : la durée totale de bruit (le choix du meilleur essai préfère le moins bruité)."""
+        return round(sum(float(getattr(p, "duree", 0.0)) for p in self.bruits), 3)
 
 
 def avec_ecoute(ev: Evaluation, taux: float | None, douteux: bool, entendu: str, raison: str) -> Evaluation:
     """Ajoute le verdict de l'écoute (ordre n° 47) à l'évaluation des fins de phrases."""
     raisons = ev.raisons + ((raison,) if douteux else ())
-    return Evaluation(douteux=ev.douteux or douteux, raisons=raisons, ecart=ev.ecart, taux=taux, entendu=entendu, fin_parole=ev.fin_parole, bruits=ev.bruits)
+    return Evaluation(douteux=ev.douteux or douteux, raisons=raisons, ecart=ev.ecart, taux=taux, entendu=entendu, fin_parole=ev.fin_parole, bruits=ev.bruits,
+                      mots=ev.mots)
 
 
-def avec_bruit(ev: Evaluation, fin_parole: float | None, passages: list[Any], raison: str) -> Evaluation:
+def avec_bruit(ev: Evaluation, fin_parole: float | None, passages: list[Any], raison: str, mots: Any = ()) -> Evaluation:
     """Ordre n° 90 : la fin de la parole (traîne) et les passages de bruit ; un bruit rend le morceau douteux."""
     raisons = ev.raisons + ((raison,) if passages and raison not in ev.raisons else ())
-    return replace(ev, douteux=ev.douteux or bool(passages), raisons=raisons, fin_parole=fin_parole, bruits=tuple(passages))
+    return replace(ev, douteux=ev.douteux or bool(passages), raisons=raisons, fin_parole=fin_parole, bruits=tuple(passages), mots=tuple(mots))
 
 
 def _vrai(message: str, nom: str) -> bool:
@@ -78,8 +85,9 @@ def evaluer(nb_caracteres: int, duree_s: float, messages: list[str], reglages_re
 
 
 def choisir_meilleur(essais: list[tuple[Evaluation, Any]]) -> tuple[Evaluation, Any]:
-    """Le meilleur essai : d'abord un essai non douteux, puis le plus petit taux d'erreur à l'écoute, puis la durée la plus cohérente."""
-    return min(essais, key=lambda e: (e[0].douteux, e[0].taux if e[0].taux is not None else 0.0, e[0].ecart))
+    """Le meilleur essai : d'abord un essai non douteux, puis (ordre n° 94) le moins de bruit, puis le plus petit taux
+    d'erreur à l'écoute, puis la durée la plus cohérente."""
+    return min(essais, key=lambda e: (e[0].douteux, e[0].bruit_s, e[0].taux if e[0].taux is not None else 0.0, e[0].ecart))
 
 
 class _Collecteur(logging.Handler):

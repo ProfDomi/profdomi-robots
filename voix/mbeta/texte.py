@@ -214,6 +214,41 @@ def decouper_virgules(texte: str, mini: int = 20) -> list[str]:
     return out
 
 
+def parole_prevue_s(texte: str, caracteres_par_seconde: float = 16.0) -> float:
+    """Ordre n° 94 : la durée de parole prévue (16 caractères ≈ 1 seconde)."""
+    return len((texte or "").strip()) / max(1.0, float(caracteres_par_seconde))
+
+
+def decouper_phrases(texte: str, maxi: int = 250, mini: int = 20) -> list[str]:
+    """Ordre n° 94 : un long texte fabriqué phrase par phrase (sans regrouper les phrases) ; une phrase plus longue
+    que `maxi` est coupée aux virgules, puis en force si besoin. Les bouts de moins de `mini` caractères sont
+    accolés à leur voisin (un « Oui. » seul se lit mal). Ainsi, un bruit ne fait refaire que son morceau."""
+    out: list[str] = []
+    for phrase in (p.strip() for p in FIN_PHRASE.split((texte or "").strip())):
+        if not phrase:
+            continue
+        bouts = [phrase] if len(phrase) <= maxi else decouper_virgules(phrase, mini)
+        for b in bouts:
+            out.extend([b] if len(b) <= maxi else _coupe_dure(b, maxi))
+    fusion: list[str] = []
+    for b in out:
+        if fusion and (len(fusion[-1]) < mini or len(b) < mini) and len(fusion[-1]) + 1 + len(b) <= maxi:
+            fusion[-1] = f"{fusion[-1]} {b}"
+        else:
+            fusion.append(b)
+    return fusion
+
+
+def decouper_texte(texte: str, reglages: dict[str, Any]) -> list[str]:
+    """Ordre n° 94 : au-delà de `decoupage_long_s` (25 s) de parole prévue, phrase par phrase ; sinon comme avant."""
+    reprise = dict(reglages.get("reprise", {}) or {})
+    maxi = int(reglages.get("morceau_max_caracteres", 250))
+    cps = float(reprise.get("caracteres_par_seconde_cible", 16))
+    if parole_prevue_s(texte, cps) > float(reprise.get("decoupage_long_s", 25)):
+        return decouper_phrases(texte, maxi)
+    return decouper(texte, maxi)
+
+
 def empreinte(texte_normalise: str, reglages: dict[str, Any]) -> str:
     """SHA-256 du texte normalisé, de l'identifiant de voix et des réglages.
 
