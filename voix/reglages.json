@@ -19,7 +19,10 @@
     "silence_fin_ms": 150,
     "_traine": "Ordre n° 90 : le son est coupé traine_apres_ms après la fin du dernier mot reconnu par l'écoute, avec un fondu de traine_fondu_ms (avant le silence de fin).",
     "traine_apres_ms": 200,
-    "traine_fondu_ms": 40
+    "traine_fondu_ms": 40,
+    "_essais": "Ordre n° 94 : essais_max synthèses au plus par morceau (la dernière aux virgules) ; ensuite la version la moins bruitée est gardée et notée « à écouter ». Au-delà de decoupage_long_s secondes de parole prévue (caracteres_par_seconde_cible caractères ≈ 1 s), le texte est fabriqué phrase par phrase.",
+    "essais_max": 3,
+    "decoupage_long_s": 25
   },
   "ecoute": {
     "_aide": "Ordre n° 47 : vérification par l'écoute (faster-whisper, processeur, int8). Ces réglages ne changent pas l'empreinte : les sons déjà faits ne sont pas refaits.",
@@ -35,6 +38,11 @@
     "bruit_silence_max_dbfs": -55,
     "bruit_fenetre_ms": 20,
     "bruit_trou_max_ms": 100,
-    "bruit_marge_mot_ms": 120
+    "bruit_marge_mot_ms": 120,
+    "_respiration": "Ordre n° 94 : un passage entre deux mots de moins de bruit_respiration_max_s, sous bruit_respiration_max_dbfs, est une respiration (pas un bruit). Un bruit entre deux mots est remplacé par bruit_coupe_silence_ms de silence (fondus de bruit_coupe_fondu_ms), puis le son est réécouté, au lieu d'être refait.",
+    "bruit_respiration_max_s": 0.8,
+    "bruit_respiration_max_dbfs": -35,
+    "bruit_coupe_silence_ms": 250,
+    "bruit_coupe_fondu_ms": 20
   }
 }

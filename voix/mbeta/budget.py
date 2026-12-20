@@ -100,9 +100,73 @@ def lire_a_refaire(chemin: Path | None = None) -> set[str]:
         return set()
 
 
+# ---------------------------------------------------------------- Ordre n° 94 : progression gardée au fil de l'eau
+#
+# Le 19 décembre, GitHub a perdu sa machine après 4 h 15 : le cache n'est gardé qu'à la fin du job, et la progression
+# du passage a été perdue. Désormais, la progression est écrite après chaque son terminé (écriture atomique), et
+# recopiée dans le stockage (seau privé « voix-reference », chemin ci-dessous) : un passage suivant, même sur une
+# autre machine, reprend là où le précédent s'était arrêté. Le fichier ne contient que des identifiants et des clés
+# de fichiers (aucun texte de leçon).
+
+SEAU_PROGRES = "voix-reference"
+CHEMIN_PROGRES_STOCKAGE = "robots/voix-progression.json"
+_miroir: dict[str, Any] = {"fonction": None, "echecs": 0, "envois": 0}
+
+
+def activer_miroir(fonction: Any) -> None:
+    """`fonction(octets)` recopie la progression dans le stockage après chaque écriture (None : copie locale seule)."""
+    _miroir.update(fonction=fonction, echecs=0, envois=0)
+
+
+def miroir_echecs() -> int:
+    return int(_miroir["echecs"])
+
+
+def _contenu(chemin: Path) -> dict[str, Any] | None:
+    try:
+        v = json.loads(chemin.read_text(encoding="utf-8"))
+        return v if isinstance(v, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
 def ecrire_progres(faits: set[str], chemin: Path | None = None, a_refaire: set[str] | None = None) -> None:
-    """Garde la progression du tour ; `a_refaire` None : la liste des douteux à refaire déjà gardée ne change pas."""
+    """Garde la progression du tour ; `a_refaire` None : la liste des douteux à refaire déjà gardée ne change pas.
+    Ordre n° 94 : écriture atomique (un arrêt brutal ne laisse jamais un fichier à moitié écrit), horodatée (`maj`),
+    puis recopiée dans le stockage si le miroir est actif (un échec n'arrête pas le robot : il est compté)."""
+    import time
+
     c = chemin or chemin_progres()
     garde = lire_a_refaire(c) if a_refaire is None else a_refaire
     c.parent.mkdir(parents=True, exist_ok=True)
-    c.write_text(json.dumps({"faits": sorted(faits), **({"a_refaire": sorted(garde)} if garde else {})}), encoding="utf-8")
+    donnees = json.dumps({"faits": sorted(faits), **({"a_refaire": sorted(garde)} if garde else {}), "maj": round(time.time(), 3)}).encode("utf-8")
+    tmp = c.with_name(c.name + ".tmp")
+    tmp.write_bytes(donnees)
+    os.replace(tmp, c)
+    if _miroir["fonction"] is not None:
+        try:
+            _miroir["fonction"](donnees)
+            _miroir["envois"] += 1
+        except Exception:  # noqa: BLE001
+            _miroir["echecs"] += 1
+
+
+def restaurer_progres(lire_stockage: Any, chemin: Path | None = None) -> bool:
+    """Ordre n° 94 : au début d'un passage, reprend la copie du stockage si elle est plus récente que la copie locale
+    (cache de GitHub absent ou ancien, machine perdue). `lire_stockage()` → octets ou None. Renvoie True si reprise."""
+    c = chemin or chemin_progres()
+    try:
+        brut = lire_stockage()
+        distant = json.loads(brut.decode("utf-8")) if brut else None
+    except Exception:  # noqa: BLE001
+        return False
+    if not isinstance(distant, dict):
+        return False
+    local = _contenu(c)
+    if local is not None and float(local.get("maj") or 0) >= float(distant.get("maj") or 0):
+        return False
+    c.parent.mkdir(parents=True, exist_ok=True)
+    tmp = c.with_name(c.name + ".tmp")
+    tmp.write_text(json.dumps(distant), encoding="utf-8")
+    os.replace(tmp, c)
+    return True

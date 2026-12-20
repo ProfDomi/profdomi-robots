@@ -179,8 +179,10 @@ def _synth(sons, reponses):
     return s, appels
 
 
-def test_synthese_bruit_au_milieu_repris_avec_une_nouvelle_graine():
-    bruite, b1 = assembler(parole(1.5), ronflement(1.0), parole(1.5, fin="commencer"))
+def test_synthese_bruit_apres_le_dernier_mot_entendu_repris_avec_une_nouvelle_graine():
+    # Ordre n° 94 : un bruit qu'on ne peut pas couper (ici après le dernier mot entendu, qui n'est pas le dernier mot
+    # du texte) fait refaire le son, avec une nouvelle graine. (Un bruit entre deux mots est coupé : test_reparation.py.)
+    bruite, b1 = assembler(parole(3.0, fin="écrire"), ronflement(1.0))
     propre, b2 = assembler(parole(3.5, fin="commencer"))
     s, appels = _synth([bruite, propre], [(TEXTE, b1), (TEXTE, b2)])
     son, repris, douteux = s._morceau(TEXTE, 2026)
@@ -189,11 +191,13 @@ def test_synthese_bruit_au_milieu_repris_avec_une_nouvelle_graine():
 
 
 def test_synthese_toujours_bruite_reste_douteux_raison_bruit():
-    bruite, b1 = assembler(parole(1.5), souffle(1.0), parole(1.5, fin="commencer"))
+    # Ordre n° 94 : bruit impossible à couper à chaque essai : 3 essais au plus, puis « à écouter ».
+    bruite, b1 = assembler(parole(3.0, fin="écrire"), souffle(1.0))
     s, appels = _synth([bruite], [(TEXTE, b1)])
     res = s.generer(TEXTE)
     assert res.douteux and RAISON_BRUIT in res.raisons and RAISON not in res.raisons
-    assert len(appels) >= 3  # graine, nouvelles graines (puis découpage aux virgules s'il y en a)
+    assert len(appels) == 3 and res.essais == 3  # 3 essais au plus (le texte n'a pas de virgule)
+    assert any(r.startswith("à écouter : 3 essais") for r in res.raisons)
 
 
 def test_synthese_dernier_mot_reconnu_puis_ronflement_coupe_et_plus_douteux():
@@ -260,7 +264,9 @@ def test_reparation_garde_les_douteux_pas_encore_refaits(tmp_path):
     ecrire_progres(set(), f, a_refaire={"p2"})
     assert lire_progres(f) == set() and lire_a_refaire(f) == {"p2"}
     ecrire_progres(set(), f, a_refaire=set())
-    assert lire_a_refaire(f) == set() and json.loads(f.read_text(encoding="utf-8")) == {"faits": []}
+    contenu = json.loads(f.read_text(encoding="utf-8"))
+    # Ordre n° 94 : la progression est horodatée (« maj ») pour savoir quelle copie est la plus récente.
+    assert lire_a_refaire(f) == set() and {k: v for k, v in contenu.items() if k != "maj"} == {"faits": []} and contenu["maj"] > 0
 
 
 # ---------------------------------------------------------------- Retouche : on ne coupe que si le dernier mot est retrouvé

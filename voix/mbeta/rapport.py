@@ -50,6 +50,12 @@ class Bilan:
     ecoutes: int = 0  # sons fabriqués et écoutés
     signales_refaits: int = 0
     budget_atteint: bool = False  # ordre n° 55 : 85 % des minutes GitHub du mois
+    # Ordre n° 94 : bruits coupés sans refaire, longs textes découpés, essais, progression gardée au fil de l'eau.
+    bruits_coupes: int = 0
+    textes_decoupes: int = 0
+    essais: int = 0
+    a_ecouter: int = 0  # éléments gardés après 3 essais (version la moins bruitée)
+    progression_echecs: int = 0  # copies de la progression refusées par le stockage
 
     @property
     def restants(self) -> int:
@@ -85,6 +91,13 @@ class Bilan:
                 f"({duree_lisible(self.ecoute_s)} au total ; chargement : {duree_lisible(self.ecoute_chargement_s)})"
             )
         lignes.append(f"- Sons signalés refaits : **{self.signales_refaits}**")
+        if self.generes:
+            lignes.append(f"- Bruits coupés entre deux mots, sans refaire le son : **{self.bruits_coupes}**")
+            lignes.append(f"- Longs textes fabriqués phrase par phrase : **{self.textes_decoupes}** ; synthèses faites : **{self.essais}**")
+            if self.a_ecouter:
+                lignes.append(f"- 🎧 Gardés après 3 essais (version la moins bruitée), à écouter : **{self.a_ecouter}**")
+        if self.progression_echecs:
+            lignes.append(f"- ⚠️ Copie de la progression dans le stockage refusée **{self.progression_echecs}** fois : seule la copie locale est gardée.")
         lignes.append(f"- Minutes GitHub consommées (estimation) : **environ {max(1, round(self.total_s / 60) + 1)} min**")
         secours = [a for a in self.sans_voix if a.startswith(MSG_VOIX_SECOURS)]
         sautes = [a for a in self.sans_voix if not a.startswith(MSG_VOIX_SECOURS)]

@@ -89,10 +89,11 @@ def test_reprise_avec_une_autre_graine_puis_silence_de_fin():
 
 def test_decoupe_aux_virgules_si_les_essais_restent_douteux():
     texte = "Lisez le sujet attentivement, soulignez les mots importants, puis cherchez le problème posé."
-    s, appels = _synthetiseur([(1.0, [REPETITION])] * 3 + [(2.0, [])])
+    s, appels = _synthetiseur([(1.0, [REPETITION])] * 2 + [(2.0, [])])
     son, repris, douteux = s._morceau(texte, 1)
-    assert len(appels) == 3 + 3  # 3 essais entiers, puis 3 morceaux aux virgules
-    assert appels[3][0] == "Lisez le sujet attentivement,"
+    # Ordre n° 94 (3 essais au plus) : 2 essais entiers, puis le 3e et dernier essai en 3 morceaux aux virgules.
+    assert len(appels) == 2 + 3
+    assert appels[2][0] == "Lisez le sujet attentivement,"
     assert repris and not douteux  # 3 × 2 s ≈ 15 car./s : cohérent
 
 

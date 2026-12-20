@@ -6,6 +6,9 @@ mais avec de l'énergie. L'écoute (faster-whisper, word_timestamps=True) donne 
 - le bruit : un passage de plus de `bruit_duree_min_s` (0,6 s) sans mot reconnu, dont l'énergie dépasse nettement
   le silence, rend le morceau douteux (raison « bruit ») ; il est alors repris comme les autres douteux.
 
+Ordre n° 94 : un bruit entre deux mots est coupé (250 ms de silence, fondus de 20 ms) puis le son est réécouté,
+au lieu d'être refait ; une respiration (moins de 0,8 s, sous −35 dB, entre deux mots) n'est pas un bruit.
+
 Réglages : section « ecoute » (bruit_*) et section « reprise » (traine_*) de reglages.json, hors de l'empreinte :
 les sons déjà faits ne sont pas refaits d'office. Fonctions sans réseau (numpy seulement), testées par pytest.
 """
@@ -26,6 +29,12 @@ DEFAUTS_BRUIT: dict[str, Any] = {
     "bruit_fenetre_ms": 20,
     "bruit_trou_max_ms": 100,  # deux bouts de bruit séparés par moins que cela ne font qu'un passage
     "bruit_marge_mot_ms": 120,  # les bornes des mots données par l'écoute sont approximatives
+    # Ordre n° 94 : une respiration (passage court et faible entre deux mots) n'est pas un bruit.
+    "bruit_respiration_max_s": 0.8,
+    "bruit_respiration_max_dbfs": -35.0,
+    # Ordre n° 94 : un bruit entre deux mots est remplacé par un court silence, avec des fondus, au lieu de tout refaire.
+    "bruit_coupe_silence_ms": 250,
+    "bruit_coupe_fondu_ms": 20,
 }
 DEFAUTS_TRAINE: dict[str, Any] = {"traine_apres_ms": 200, "traine_fondu_ms": 40}
 
@@ -40,9 +49,11 @@ def reglages_bruit(reglages: dict[str, Any]) -> dict[str, Any]:
     reprise = {k: v for k, v in dict(reglages.get("reprise", {}) or {}).items() if str(k).startswith("traine_")}
     r = {**DEFAUTS_BRUIT, **DEFAUTS_TRAINE, **ecoute, **reprise}
     r["bruit_actif"] = _vrai(r["bruit_actif"])
-    for k in ("bruit_duree_min_s", "bruit_seuil_dbfs", "bruit_au_dessus_silence_db", "bruit_silence_max_dbfs"):
+    for k in ("bruit_duree_min_s", "bruit_seuil_dbfs", "bruit_au_dessus_silence_db", "bruit_silence_max_dbfs", "bruit_respiration_max_s",
+              "bruit_respiration_max_dbfs"):
         r[k] = float(r[k])
-    for k in ("bruit_fenetre_ms", "bruit_trou_max_ms", "bruit_marge_mot_ms", "traine_apres_ms", "traine_fondu_ms"):
+    for k in ("bruit_fenetre_ms", "bruit_trou_max_ms", "bruit_marge_mot_ms", "traine_apres_ms", "traine_fondu_ms", "bruit_coupe_silence_ms",
+              "bruit_coupe_fondu_ms"):
         r[k] = int(r[k])
     return r
 
@@ -159,10 +170,62 @@ def passages_bruyants(son: Any, sr: int, mots: Iterable[Mot], r: dict[str, Any],
         a, b = debut * pas, (prec + 1) * pas
         if b - a > float(r["bruit_duree_min_s"]):
             niveau = float(np.mean(db[debut : prec + 1][bruyant[debut : prec + 1]]))
-            passages.append(Passage(round(a, 3), round(b, 3), round(niveau, 1), fin_sure is not None and a >= fin_sure))
+            p = Passage(round(a, 3), round(b, 3), round(niveau, 1), fin_sure is not None and a >= fin_sure)
+            if not respiration(p, mots, r):
+                passages.append(p)
         if i is not None:
             debut = prec = i
     return passages
+
+
+def entre_deux_mots(p: Passage, mots: Iterable[Mot]) -> bool:
+    """Ordre n° 94 : le passage est-il entre deux mots reconnus (un mot fini avant lui, un mot commencé après lui,
+    aucun mot à cheval sur lui) ? Sinon (avant le premier mot, après le dernier, ou à cheval sur un mot : « au milieu
+    d'un mot »), on ne peut pas le couper sans abîmer la parole."""
+    bornes = [(float(m[0]), float(m[1])) for m in mots]
+    avant = any(f <= p.debut for _, f in bornes)
+    apres = any(d >= p.fin for d, _ in bornes)
+    a_cheval = any(d < p.fin and f > p.debut for d, f in bornes)
+    return avant and apres and not a_cheval
+
+
+def respiration(p: Passage, mots: Iterable[Mot], r: dict[str, Any]) -> bool:
+    """Ordre n° 94 : une respiration entre deux mots (moins de `bruit_respiration_max_s`, sous
+    `bruit_respiration_max_dbfs`) n'est pas comptée comme un bruit."""
+    return (p.duree < float(r.get("bruit_respiration_max_s", 0.8)) and p.niveau_db < float(r.get("bruit_respiration_max_dbfs", -35.0))
+            and entre_deux_mots(p, mots))
+
+
+def reparables(passages: Iterable[Passage], mots: Iterable[Mot]) -> list[Passage]:
+    """Les passages qu'on peut couper (entre deux mots) ; une liste vide si l'un d'eux ne le peut pas."""
+    mots = list(mots)
+    passages = list(passages)
+    if not passages or not all(not p.en_fin and entre_deux_mots(p, mots) for p in passages):
+        return []
+    return passages
+
+
+def couper_bruits(son: Any, sr: int, passages: Iterable[Passage], r: dict[str, Any]):
+    """Ordre n° 94 : chaque passage est remplacé par `bruit_coupe_silence_ms` (250 ms) de silence, avec un fondu de
+    sortie avant et un fondu d'entrée après (`bruit_coupe_fondu_ms`, 20 ms) : pas de clic, pas de nouvelle synthèse."""
+    import numpy as np
+
+    x = np.asarray(son, dtype=np.float32)
+    silence = np.zeros(int(sr * int(r.get("bruit_coupe_silence_ms", 250)) / 1000), dtype=np.float32)
+    m = int(sr * int(r.get("bruit_coupe_fondu_ms", 20)) / 1000)
+    for p in sorted(passages, key=lambda p: p.debut, reverse=True):  # de la fin vers le début : les temps restent justes
+        a, b = max(0, int(round(p.debut * sr))), min(len(x), int(round(p.fin * sr)))
+        if b <= a:
+            continue
+        avant, apres = x[:a].copy(), x[b:].copy()
+        k = min(m, len(avant))
+        if k:
+            avant[-k:] *= np.linspace(1.0, 0.0, k, dtype=np.float32)
+        k = min(m, len(apres))
+        if k:
+            apres[:k] *= np.linspace(0.0, 1.0, k, dtype=np.float32)
+        x = np.concatenate([avant, silence, apres])
+    return x
 
 
 def couper_traine(son: Any, sr: int, fin_parole: float | None, r: dict[str, Any]):

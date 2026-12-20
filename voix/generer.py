@@ -31,7 +31,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from mbeta.rapport import Bilan, duree_lisible, icone_absent, noter_sons, publier, sortie_github  # noqa: E402
-from mbeta.budget import MSG_BUDGET, MSG_CONTROLE, duree_passage, ecrire_progres, lire_a_refaire, lire_budget, lire_progres  # noqa: E402
+from mbeta.budget import (  # noqa: E402
+    CHEMIN_PROGRES_STOCKAGE, MSG_BUDGET, MSG_CONTROLE, SEAU_PROGRES, activer_miroir, duree_passage, ecrire_progres, lire_a_refaire, lire_budget,
+    lire_progres, miroir_echecs, restaurer_progres,
+)
 from mbeta.bruit import RAISON_BRUIT, fin_de_parole_sure, passages_bruyants, reglages_bruit  # noqa: E402
 from mbeta.selection import (  # noqa: E402
     ANCIENNES_TABLES,
@@ -72,7 +75,7 @@ from mbeta.ecoute import RAISON, apercu, juger, langue_de_matiere, reglages_ecou
 from mbeta.langues import langue_valide  # noqa: E402
 from mbeta.signalements import ids_signales, marquer_refaits, refaits_a_marquer  # noqa: E402
 from mbeta.supabase import ErreurSupabase, Supabase  # noqa: E402
-from mbeta.texte import charger_regles, charger_reglages, normaliser  # noqa: E402
+from mbeta.texte import charger_regles, charger_reglages, normaliser, parole_prevue_s  # noqa: E402
 from mbeta.textes_lus import textes_fiche  # noqa: E402
 
 DOSSIER = Path(__file__).resolve().parent
@@ -472,6 +475,14 @@ def traiter(sb: Supabase, synth, el: Element, regles, reglages, dossier: Path, b
     bilan.son_s += len(res.son) / synth.sr
     if res.repris:
         bilan.reprises += 1
+    # Ordre n° 94 : bruits coupés sans refaire, longs textes découpés, synthèses faites, gardés après 3 essais.
+    bilan.bruits_coupes += int(getattr(res, "coupes", 0) or 0)
+    reprise = dict(reglages.get("reprise", {}) or {})
+    if parole_prevue_s(el.texte_normalise, float(reprise.get("caracteres_par_seconde_cible", 16))) > float(reprise.get("decoupage_long_s", 25)):
+        bilan.textes_decoupes += 1
+    bilan.essais += int(getattr(res, "essais", 0) or 0)
+    if res.douteux and any(str(r).startswith("à écouter") for r in res.raisons):
+        bilan.a_ecouter += 1
     if res.douteux:
         bilan.douteux.append(ligne_douteuse(el, res.raisons, res.entendu if RAISON in res.raisons else ""))
     mp3 = en_mp3(res.son, synth.sr, dossier / f"{el.id}{'' if el.etape is None else f'-{el.etape}'}.mp3", int(reglages["mp3_kbps"]), int(reglages["frequence_hz"]))
@@ -509,8 +520,10 @@ def tous_reussis(reussis: list[str], etapes_attendues: dict[str, int]) -> list[s
     return out
 
 
-def generer(limite_heures: float, forcer: frozenset[str] = frozenset(), essayes: set[str] | None = None) -> int:
-    """Fabrique les sons manquants (et `forcer`). Ordre n° 90 : `essayes` reçoit les identifiants refaits dans ce passage."""
+def generer(limite_heures: float, forcer: frozenset[str] = frozenset(), essayes: set[str] | None = None, apres_son=None) -> int:
+    """Fabrique les sons manquants (et `forcer`). Ordre n° 90 : `essayes` reçoit les identifiants refaits dans ce passage.
+    Ordre n° 94 : la progression est gardée après chaque son terminé (`apres_son()`, nombre de sons du passage,
+    signalements refaits), pas seulement à la fin : une machine perdue en cours de route ne fait rien perdre."""
     debut = time.monotonic()
     limite_s = duree_passage(limite_heures)  # ordre n° 55 : 45 minutes au plus
     sb = connexion()
@@ -529,6 +542,21 @@ def generer(limite_heures: float, forcer: frozenset[str] = frozenset(), essayes:
     forcer = forcer | signales
     reussis: list[str] = []
     etapes_attendues: dict[str, int] = {}
+    marques: set[str] = set()
+
+    def progression() -> None:
+        """Ordre n° 94 : après chaque son terminé. Jamais bloquant."""
+        noter_sons(bilan.generes + bilan.reutilises)
+        nouveaux = [i for i in refaits_a_marquer(signales, tous_reussis(reussis, etapes_attendues)) if i not in marques]
+        if nouveaux and marquer_refaits(sb, nouveaux):
+            marques.update(nouveaux)
+            bilan.signales_refaits = len(marques)
+        if apres_son is not None:
+            try:
+                apres_son()
+            except Exception:  # noqa: BLE001
+                pass
+
     try:
         elements = collecter(sb, regles, reglages, forcer, bilan.sans_voix)
         bilan.a_faire = len(elements)
@@ -574,6 +602,7 @@ def generer(limite_heures: float, forcer: frozenset[str] = frozenset(), essayes:
                             reutiliser(sb, el, faits[el.empreinte], regles)
                             bilan.reutilises += 1
                             bilan.compter(el.genre)
+                            progression()
                             continue
                         except Exception:  # noqa: BLE001
                             pass
@@ -600,6 +629,7 @@ def generer(limite_heures: float, forcer: frozenset[str] = frozenset(), essayes:
                             faits[el.empreinte] = el.chemin
                     except Exception as e:  # un élément en erreur n'arrête pas les autres
                         bilan.erreurs.append(f"{el.genre} {el.id} ({el.statut}) : {type(e).__name__} — {str(e)[:200]}")
+                    progression()  # ordre n° 94 : après chaque son terminé
                     moyenne = 0.7 * moyenne + 0.3 * (time.monotonic() - t0) if n > 1 else time.monotonic() - t0
                     print(f"[{n}/{len(elements)}] {el.genre} {el.id} — {time.monotonic() - t0:.0f} s", flush=True)
             finally:
@@ -610,9 +640,11 @@ def generer(limite_heures: float, forcer: frozenset[str] = frozenset(), essayes:
     finally:
         # Sons signalés refaits et validés par l'écoute : marqués refaits. Les douteux restent signalés (passage suivant).
         # Ordre n° 54 : un tracé signalé n'est refait que si TOUTES ses étapes ont été refaites sans doute.
-        faits_signales = refaits_a_marquer(signales, tous_reussis(reussis, etapes_attendues))
+        faits_signales = [i for i in refaits_a_marquer(signales, tous_reussis(reussis, etapes_attendues)) if i not in marques]
         if faits_signales and marquer_refaits(sb, faits_signales):
-            bilan.signales_refaits = len(faits_signales)
+            marques.update(faits_signales)
+        bilan.signales_refaits = len(marques)
+        bilan.progression_echecs = miroir_echecs()
         shutil.rmtree(dossier_reference, ignore_errors=True)
         shutil.rmtree(dossier, ignore_errors=True)
         bilan.total_s = time.monotonic() - debut
@@ -760,7 +792,7 @@ def controler(sb: Supabase, elements: list[Element], ecouteur, reglages, telecha
             douteux.append(Douteux(el, j.taux, entendu, raisons, tuple(bruits)))
         if faits is not None:
             faits.add(cle)
-            if sauver and len(faits) % 20 == 0:
+            if sauver:  # ordre n° 94 : après chaque son réécouté (une machine perdue ne fait rien perdre)
                 sauver(faits)
     return douteux
 
@@ -785,6 +817,10 @@ def controle(limite_heures: float, refaire_douteux: bool) -> int:
         publier("\n".join(lignes + [f"⏸️ {MSG_BUDGET if budget.atteint else MSG_CONTROLE}", "", budget.texte()]) + "\n")
         noter_sons(0)
         return 0
+    # Ordre n° 94 : la progression est recopiée dans le stockage après chaque son ; au début, la copie du stockage est
+    # reprise si elle est plus récente que celle du cache (machine perdue : le cache n'avait pas été gardé).
+    activer_miroir(lambda donnees: sb.televerser(SEAU_PROGRES, CHEMIN_PROGRES_STOCKAGE, donnees, "application/json"))
+    repris_stockage = restaurer_progres(lambda: _lire_stockage(sb))
     faits = lire_progres()
     try:
         from mbeta.ecoute import Ecouteur
@@ -812,7 +848,7 @@ def controle(limite_heures: float, refaire_douteux: bool) -> int:
         restants = len(cles - faits)
         lignes += [
             f"- Sons réécoutés : **{ecouteur.nombre}** (modèle « {ecouteur.modele_nom} », {par_son:.1f} s par son)",
-            f"- Déjà réécoutés dans ce tour (passages précédents) : **{deja}**",
+            f"- Déjà réécoutés dans ce tour (passages précédents) : **{deja}**" + (" (progression reprise du stockage)" if repris_stockage else ""),
             f"- Restants pour le prochain passage : **{restants}**" if restants else "- ✅ Tour complet : tous les sons ont été réécoutés.",
             f"- Sons douteux : **{len(douteux)}** (dont bruit : **{sum(1 for d in douteux if RAISON_BRUIT in d.raisons)}**)",
         ]
@@ -842,10 +878,19 @@ def controle(limite_heures: float, refaire_douteux: bool) -> int:
         essayes: set[str] = set()
         reste = max(0.1, (fin - time.monotonic()) / 3600)
         try:
-            return generer(reste, frozenset(a_refaire), essayes)
+            # Ordre n° 94 : après chaque son refait, la liste des douteux restants est gardée (et recopiée).
+            return generer(reste, frozenset(a_refaire), essayes, lambda: ecrire_progres(lire_progres(), a_refaire=a_refaire - essayes))
         finally:
             ecrire_progres(lire_progres(), a_refaire=a_refaire - essayes)
     return 0
+
+
+def _lire_stockage(sb: Supabase) -> bytes | None:
+    """La copie de la progression dans le stockage (None si elle n'existe pas encore)."""
+    try:
+        return sb.telecharger(SEAU_PROGRES, CHEMIN_PROGRES_STOCKAGE)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def verifier_controle() -> int:
